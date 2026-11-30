@@ -98,8 +98,9 @@ export async function handleCommentsCreate(
   args: {
     post_id: string;
     profile_id: string;
-    text: string;
+    text?: string;
     parent_id?: string;
+    media?: string[];
   }
 ) {
   if (!args.post_id) {
@@ -108,14 +109,19 @@ export async function handleCommentsCreate(
   if (!args.profile_id) {
     throw createError(ErrorCodes.VALIDATION_ERROR, "profile_id is required");
   }
-  if (!args.text) {
-    throw createError(ErrorCodes.VALIDATION_ERROR, "text is required");
+  const media = Array.isArray(args.media) ? args.media.filter(Boolean) : [];
+  if (!args.text && media.length === 0) {
+    throw createError(ErrorCodes.VALIDATION_ERROR, "text or media is required");
+  }
+  if (media.length > 1) {
+    throw createError(ErrorCodes.VALIDATION_ERROR, "Comments support one attachment");
   }
 
   try {
     const response = await client.createComment(args.post_id, args.profile_id, {
-      text: args.text,
+      ...(args.text ? { text: args.text } : {}),
       parent_id: args.parent_id,
+      ...(media.length > 0 ? { media } : {}),
     });
 
     return {

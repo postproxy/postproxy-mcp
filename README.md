@@ -149,8 +149,9 @@ Generate a connect URL for a new profile in a profile group. The user opens the 
 
 **Parameters**:
 - `profile_group_id` (string, required): Profile group ID
-- `platform` (string, required): Platform to connect (e.g. `instagram`, `linkedin`, `whatsapp`)
+- `platform` (string, required): Platform to connect (e.g. `instagram`, `linkedin`, `whatsapp`). An ads connection is its own profile: `meta_ads`, `google_ads`, `pinterest_ads` or `tiktok_ads` (`linkedin_ads` is in private testing and connects from the Postproxy app only).
 - `onboarding` (string, optional): Instagram and WhatsApp only. **Instagram:** `instagram` (default) uses Instagram Login; `facebook` uses Facebook Login, for an Instagram professional account linked to a Facebook Page you manage. The profile is `platform: "instagram"` either way, and reconnecting with the other method updates the existing profile in place. **WhatsApp:** `api` or `business_app` (see [WhatsApp Business Management](#whatsapp-business-management)).
+- `business` (object, optional): WhatsApp only. Pre-fills Meta's "Business profile" signup step when the user creates a new business portfolio: `name`, `email`, `website` (full `http(s)` URL — a public Instagram, Facebook or Google Business page works for a business without its own site), `country` (ISO 3166-1 alpha-2). All optional; invalid values return `422`. Each call replaces the stored values; leaving it out clears them.
 - `identifier` + `app_password` (Bluesky) / `bot_token` (Telegram): credentials, local server only
 
 #### `profiles_list`
@@ -595,8 +596,9 @@ Create a comment or reply on a published post. The comment is published to the p
 **Parameters**:
 - `post_id` (string, required): Post ID
 - `profile_id` (string, required): Profile ID
-- `text` (string, required): Comment text content
+- `text` (string, required unless `media` is sent): Comment text content
 - `parent_id` (string, optional): ID of comment to reply to (Postproxy ID or external ID). Omit to comment on the post itself.
+- `media` (array, optional): One attachment as a public URL. Facebook accepts an image (including GIF); Threads accepts an image or a video; other platforms return `422`. The attachment shows `status: "pending"` until the URL has been downloaded.
 
 **Returns**:
 ```json
@@ -1149,13 +1151,16 @@ These only work for Instagram profiles connected through Facebook Login (`profil
 
 Every tool except `facebook_reel_collaborators` takes `page_id` — a placement id from `profiles_placements`. People are identified by Page-scoped user ID: a comment's `author_external_id` or a chat's `participant_external_id` on that Page.
 
-### TikTok Trending Music
+### TikTok
 
 | Tool | Description |
 |------|-------------|
+| `tiktok_creator_info` | The posting settings TikTok allows for the profile right now: `privacy_level_options`, `comment_disabled`, `duet_disabled`, `stitch_disabled`, `max_video_post_duration_sec`, plus the creator's username, nickname and avatar |
 | `tiktok_trending_music` | Up to 100 trending Commercial Music Library tracks (optional `genre`, `date_range` `1DAY`/`7DAY`/`30DAY`, `country_code`) |
 
-Pass a `song_clip_id` (from `trending_song_clip` or `full_duration_song_clip`) as `platforms.tiktok.audio_id` in `post_publish`. Only for TikTok profiles connected on or after 2026-09-30; older connections return `422` until reconnected.
+Call `tiktok_creator_info` before `post_publish` to pick a valid `platforms.tiktok.privacy_status` and stay within the video length limit; it works for any TikTok profile.
+
+Pass a `song_clip_id` (from `trending_song_clip` or `full_duration_song_clip`) as `platforms.tiktok.audio_id` in `post_publish`. Trending music is only for TikTok profiles connected through TikTok Business login (on or after 2026-09-30); other connections return `422` until reconnected.
 
 ### Pinterest Boards
 

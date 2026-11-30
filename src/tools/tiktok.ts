@@ -1,8 +1,9 @@
 /**
  * TikTok-specific tools.
  *
- * Only reachable for TikTok profiles connected on or after 2026-09-30
- * (TikTok Business API) — older connections get a 422 until reconnected.
+ * Trending music is only reachable for TikTok profiles connected through
+ * TikTok Business login (on or after 2026-09-30) — other connections get a 422
+ * until reconnected. Creator info works for any TikTok profile.
  */
 
 import type { PostProxyClient } from "../api/client.js";
@@ -37,6 +38,30 @@ export async function handleTiktokTrendingMusic(
     throw createError(
       ErrorCodes.API_ERROR,
       `tiktok_trending_music failed: ${(error as Error).message}`
+    );
+  }
+}
+
+export async function handleTiktokCreatorInfo(client: PostProxyClient, args: { profile_id: string }) {
+  logToolCall("tiktok_creator_info", args);
+
+  if (!args.profile_id) {
+    throw createError(ErrorCodes.VALIDATION_ERROR, "profile_id is required");
+  }
+  if (!getApiKey()) {
+    throw createError(ErrorCodes.AUTH_MISSING, "API key is not configured");
+  }
+
+  try {
+    const result = await client.getTiktokCreatorInfo(args.profile_id);
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  } catch (error) {
+    logError(error as Error, "tiktok_creator_info");
+    throw createError(
+      ErrorCodes.API_ERROR,
+      `tiktok_creator_info failed: ${(error as Error).message}`
     );
   }
 }

@@ -97,7 +97,7 @@ import {
   handleFacebookUsersBlock,
   handleFacebookUsersUnblock,
 } from "./tools/facebook.js";
-import { handleTiktokTrendingMusic } from "./tools/tiktok.js";
+import { handleTiktokCreatorInfo, handleTiktokTrendingMusic } from "./tools/tiktok.js";
 import { handlePinterestBoardCreate, handlePinterestBoardDelete } from "./tools/pinterest.js";
 import {
   handleYouTubePlaylistsList,
@@ -219,11 +219,11 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "profile_groups_initialize_connection",
-    description: "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). For bluesky, pass identifier + app_password. For telegram, pass bot_token. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. The returned URL should be opened by the user to complete the connection.",
+    description: "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). For bluesky, pass identifier + app_password. For telegram, pass bot_token. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. For whatsapp, business pre-fills the business details of Meta's signup. An ads connection is its own profile: pass platform meta_ads, google_ads, pinterest_ads or tiktok_ads to connect one for the ads_* tools (linkedin_ads is in private testing and answers 403; connect it from the Postproxy app). The returned URL should be opened by the user to complete the connection.",
     annotations: {
       title: "Initialize Profile Connection",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: true,
     },
@@ -236,7 +236,7 @@ export const TOOL_DEFINITIONS = [
         },
         platform: {
           type: "string",
-          description: "Platform to connect (e.g. 'instagram', 'linkedin', 'bluesky', 'telegram')",
+          description: "Platform to connect (e.g. 'instagram', 'linkedin', 'bluesky', 'telegram'), or an ads platform: 'meta_ads', 'google_ads', 'pinterest_ads', 'tiktok_ads'",
         },
         identifier: {
           type: "string",
@@ -254,6 +254,16 @@ export const TOOL_DEFINITIONS = [
           type: "string",
           enum: ["api", "business_app", "instagram", "facebook"],
           description: "Instagram and WhatsApp only. Instagram: 'instagram' (default) connects with Instagram Login; 'facebook' connects with Facebook Login, for an Instagram professional account linked to a Facebook Page the user manages — either way the profile is platform 'instagram', and reconnecting with the other method updates the existing profile in place. WhatsApp: 'business_app' keeps the number in the WhatsApp Business app on a phone (coexistence: QR scan, up to 6 months of chats imported, no group chats through the API); 'api' moves it to the Cloud API only (Twilio/360dialog/own Meta setup or a fresh number; not usable in the app afterwards). Omit to let the user choose on the connect page.",
+        },
+        business: {
+          type: "object",
+          description: "WhatsApp only. Business details pre-filled on Meta's \"Business profile\" step of Embedded Signup when the user creates a new business portfolio: name, email, website (full http(s) URL; a business without its own site can use its public Instagram, Facebook or Google Business page), country (ISO 3166-1 alpha-2, e.g. US). All optional; the user can still edit them. Invalid values return 422. Each call replaces the stored values and leaving business out clears them.",
+          properties: {
+            name: { type: "string", description: "Business name" },
+            email: { type: "string", description: "Business email" },
+            website: { type: "string", description: "Full http:// or https:// URL" },
+            country: { type: "string", description: "ISO 3166-1 alpha-2 country code" },
+          },
         },
       },
       required: ["profile_group_id", "platform"],
@@ -969,7 +979,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "comments_create",
-    description: "Create a comment or reply on a published post. The comment is published to the platform asynchronously. Supported on Instagram, Facebook, Threads, YouTube, and LinkedIn.",
+    description: "Create a comment or reply on a published post. The comment is published to the platform asynchronously. Supported on Instagram, Facebook, Threads, YouTube, and LinkedIn. Facebook and Threads comments can carry one media attachment (media); send text, media or both.",
     annotations: {
       title: "Create Comment",
       readOnlyHint: false,
@@ -990,14 +1000,20 @@ export const TOOL_DEFINITIONS = [
         },
         text: {
           type: "string",
-          description: "Comment text content",
+          description: "Comment text content. Required unless media is sent.",
         },
         parent_id: {
           type: "string",
           description: "Optional ID of comment to reply to (Postproxy ID or external ID). Omit to comment on the post itself.",
         },
+        media: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 1,
+          description: "One attachment as a public URL. Facebook accepts an image (including GIF); Threads accepts an image or a video; other platforms return 422. The URL is downloaded before the comment is sent, so the attachment shows status pending until then.",
+        },
       },
-      required: ["post_id", "profile_id", "text"],
+      required: ["post_id", "profile_id"],
     },
   },
   {
@@ -2075,7 +2091,7 @@ export const TOOL_DEFINITIONS = [
     annotations: {
       title: "Update Facebook Page",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: true,
       openWorldHint: true,
     },
@@ -2199,7 +2215,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "tiktok_trending_music",
-    description: "List up to 100 trending tracks from TikTok's Commercial Music Library (not paginated; TikTok's field names). To attach one when publishing, pass a song_clip_id — from trending_song_clip (the short popular part) or full_duration_song_clip (whole track) — as platforms.tiktok.audio_id in post_publish. Durations are in seconds. Only for TikTok profiles connected on or after 2026-09-30 (Business API); older connections get 422 until reconnected.",
+    description: "List up to 100 trending tracks from TikTok's Commercial Music Library (not paginated; TikTok's field names). To attach one when publishing, pass a song_clip_id — from trending_song_clip (the short popular part) or full_duration_song_clip (whole track) — as platforms.tiktok.audio_id in post_publish. Durations are in seconds. Only for TikTok profiles connected through TikTok Business login (on or after 2026-09-30); other TikTok connections get 422 until reconnected.",
     annotations: {
       title: "TikTok Trending Music",
       readOnlyHint: true,
@@ -2213,6 +2229,23 @@ export const TOOL_DEFINITIONS = [
         genre: { type: "string", description: "Genre filter, e.g. POP, ROCK, HIP_HOP/RAP, ELECTRONIC, JAZZ. Omit to rank all genres together" },
         date_range: { type: "string", enum: ["1DAY", "7DAY", "30DAY"], description: "Ranking window (default 7DAY)" },
         country_code: { type: "string", description: "ISO 3166-1 alpha-2 country whose chart to return (default US)" },
+      },
+      required: ["profile_id"],
+    },
+  },
+  {
+    name: "tiktok_creator_info",
+    description: "Get the posting settings TikTok allows for a TikTok profile right now: { data: { creator_username, creator_nickname, creator_avatar_url, privacy_level_options, comment_disabled, duet_disabled, stitch_disabled, max_video_post_duration_sec } }. Check it before post_publish to pick a valid platforms.tiktok.privacy_status (one of privacy_level_options), to see whether comments, duets and stitches are switched off on the account, and to keep a video within max_video_post_duration_sec. Works for any TikTok profile; other platforms get 422.",
+    annotations: {
+      title: "TikTok Creator Info",
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: { type: "string", description: "Profile hashid of a TikTok profile" },
       },
       required: ["profile_id"],
     },
@@ -2985,7 +3018,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "whatsapp_number_info",
-    description: "Read the live state of a WhatsApp phone number from Meta: display_phone_number, verified_name, name_status, quality_rating, messaging_limit_tier, throughput, status, platform_type (CLOUD_API vs a coexistence number still in the WhatsApp Business app), plus the Business Account's review and verification status.",
+    description: "Read the live state of a WhatsApp phone number from Meta: display_phone_number, verified_name, name_status, quality_rating, whatsapp_business_manager_messaging_limit (the current business-initiated conversation limit, shared by every number in the business portfolio; replaces the deprecated messaging_limit_tier), throughput, status, platform_type (CLOUD_API vs a coexistence number still in the WhatsApp Business app), plus the Business Account's review and verification status.",
     annotations: {
       title: "Get WhatsApp Number Info",
       readOnlyHint: true,
@@ -3630,7 +3663,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
   const server = new Server(
     {
       name: "postproxy-mcp",
-      version: "1.20.1",
+      version: "1.21.0",
     },
     {
       capabilities: {
@@ -3782,6 +3815,8 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
           return await handleFacebookUsersUnblock(client, args as any);
         case "tiktok_trending_music":
           return await handleTiktokTrendingMusic(client, args as any);
+        case "tiktok_creator_info":
+          return await handleTiktokCreatorInfo(client, args as any);
         case "pinterest_board_create":
           return await handlePinterestBoardCreate(client, args as any);
         case "pinterest_board_delete":
@@ -3912,6 +3947,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
           return await handleWhatsappConversionEventSend(client, args as any);
         case "ads_account_get":
         case "ads_account_health":
+        case "ads_account_identities":
         case "ads_accounts_list":
         case "ads_ad_analytics":
         case "ads_ad_archive":

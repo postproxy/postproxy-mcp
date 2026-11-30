@@ -1,5 +1,5 @@
 /**
- * Ads tools (Meta Ads and Google Ads).
+ * Ads tools (Meta, Google, LinkedIn, Pinterest and TikTok Ads).
  *
  * All of them share one handler: the tool-to-endpoint mapping lives in
  * ads-definitions.ts, next to the schemas, and is shared with the worker.

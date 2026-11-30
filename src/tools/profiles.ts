@@ -115,6 +115,7 @@ export async function handleProfileGroupsInitializeConnection(
     app_password?: string;
     bot_token?: string;
     onboarding?: "api" | "business_app" | "instagram" | "facebook";
+    business?: { name?: string; email?: string; website?: string; country?: string };
   }
 ) {
   logToolCall("profile_groups.initialize_connection", args);
@@ -150,6 +151,10 @@ export async function handleProfileGroupsInitializeConnection(
     }
   }
 
+  if (args.business && args.platform !== "whatsapp") {
+    throw createError(ErrorCodes.VALIDATION_ERROR, "business is only supported for whatsapp");
+  }
+
   const apiKey = getApiKey();
   if (!apiKey) {
     throw createError(ErrorCodes.AUTH_MISSING, "API key is not configured");
@@ -165,6 +170,7 @@ export async function handleProfileGroupsInitializeConnection(
   if (args.app_password) body.app_password = args.app_password;
   if (args.bot_token) body.bot_token = args.bot_token;
   if (args.onboarding) body.onboarding = args.onboarding;
+  if (args.business) body.business = args.business;
 
   try {
     const result = await client.initializeProfileGroupConnection(

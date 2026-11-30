@@ -12,7 +12,7 @@ import { TOOL_DEFINITIONS } from "../src/server.js";
 import { hasStoryFormat, validateDmInteractive } from "../src/utils/validation.js";
 import { buildAdsRequest } from "../src/tools/ads-definitions.js";
 
-const PACKAGE_VERSION = "1.20.1";
+const PACKAGE_VERSION = "1.21.0";
 
 // The remote server never asks the user for credentials or one-time codes in
 // chat (OpenAI plugin review treats that as collecting access secrets). Those
@@ -36,7 +36,7 @@ const REMOTE_TOOL_DEFINITIONS = TOOL_DEFINITIONS.filter((t) => !REMOTE_HIDDEN_TO
   return {
     ...t,
     description:
-      "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). The returned URL should be opened by the user to complete the connection. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. Bluesky and Telegram need credentials, so they are connected in the Postproxy web app rather than here.",
+      "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). The returned URL should be opened by the user to complete the connection. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. For whatsapp, business pre-fills the business details of Meta's signup. An ads connection is its own profile: pass platform meta_ads, google_ads, pinterest_ads or tiktok_ads to connect one for the ads_* tools (linkedin_ads is in private testing and answers 403; connect it from the Postproxy app). Bluesky and Telegram need credentials, so they are connected in the Postproxy web app rather than here.",
     inputSchema: { ...t.inputSchema, properties },
   };
 });
@@ -302,7 +302,7 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
 
   private async handleProfileGroupsInitializeConnection(args: any): Promise<string> {
     this.getApiKey();
-    const { profile_group_id, platform, onboarding } = args || {};
+    const { profile_group_id, platform, onboarding, business } = args || {};
     if (!profile_group_id) throw new Error("profile_group_id is required");
     if (!platform) throw new Error("platform is required");
     if (onboarding) {
@@ -312,6 +312,7 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
         throw new Error(`onboarding for ${platform} must be ${modes.map((m) => `'${m}'`).join(" or ")}`);
       }
     }
+    if (business && platform !== "whatsapp") throw new Error("business is only supported for whatsapp");
     if (CREDENTIAL_CONNECT_PLATFORMS.has(platform)) {
       return JSON.stringify(
         {
@@ -328,6 +329,7 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     // always force the API to return a URL the user opens manually.
     const body: Record<string, unknown> = { platform, force_no_redirect: true };
     if (onboarding) body.onboarding = onboarding;
+    if (business) body.business = business;
 
     const response = await this.apiRequest<any>(
       "POST",
@@ -752,10 +754,14 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     const { post_id, profile_id, text, parent_id } = args;
     if (!post_id) throw new Error("post_id is required");
     if (!profile_id) throw new Error("profile_id is required");
-    if (!text) throw new Error("text is required");
+    const media = Array.isArray(args.media) ? args.media.filter(Boolean) : [];
+    if (!text && media.length === 0) throw new Error("text or media is required");
+    if (media.length > 1) throw new Error("Comments support one attachment");
 
-    const body: any = { text };
+    const body: any = {};
+    if (text) body.text = text;
     if (parent_id) body.parent_id = parent_id;
+    if (media.length > 0) body.media = media;
 
     const response = await this.apiRequest<any>(
       "POST",
@@ -1351,6 +1357,10 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     return this.profileApi(args, "GET", "tiktok", "trending_music", [], {
       query: { genre: args?.genre, date_range: args?.date_range, country_code: args?.country_code },
     });
+  }
+
+  private async handleTiktokCreatorInfo(args: any): Promise<string> {
+    return this.profileApi(args, "GET", "tiktok", "creator_info", []);
   }
 
   // ─── Pinterest boards ──────────────────────────────────────────────
@@ -1989,6 +1999,8 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
         return await this.facebookPageWrite(args, "POST", "unblock_users", ["users"]);
       case "tiktok_trending_music":
         return await this.handleTiktokTrendingMusic(args);
+      case "tiktok_creator_info":
+        return await this.handleTiktokCreatorInfo(args);
       case "pinterest_board_create":
         return await this.handlePinterestBoardCreate(args);
       case "pinterest_board_delete":
@@ -2077,6 +2089,7 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
         return await this.handleWhatsappConversionEventSend(args);
       case "ads_account_get":
       case "ads_account_health":
+      case "ads_account_identities":
       case "ads_accounts_list":
       case "ads_ad_analytics":
       case "ads_ad_archive":

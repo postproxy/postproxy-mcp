@@ -75,7 +75,7 @@ test('tools/list never asks for credentials or one-time codes', async () => {
     assert.ok(!names.includes(hidden), `${hidden} must not be listed remotely`);
   }
   const connect = tools.find((t) => t.name === 'profile_groups_initialize_connection');
-  assert.deepEqual(Object.keys(connect.inputSchema.properties).sort(), ['onboarding', 'platform', 'profile_group_id']);
+  assert.deepEqual(Object.keys(connect.inputSchema.properties).sort(), ['business', 'onboarding', 'platform', 'profile_group_id']);
   assert.doesNotMatch(JSON.stringify(tools), /app_password|bot_token/);
 });
 

@@ -489,8 +489,10 @@ export interface CommentsListResponse {
  * Parameters for creating a comment
  */
 export interface CreateCommentParams {
-  text: string;
+  text?: string;
   parent_id?: string;
+  /** One attachment URL. Facebook: image. Threads: image or video. */
+  media?: string[];
 }
 
 /**

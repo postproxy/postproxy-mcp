@@ -47,7 +47,7 @@ import { createError, ErrorCodes, formatError, type ErrorCode } from "../utils/e
 import { log, logError } from "../utils/logger.js";
 import { isFilePath } from "../utils/validation.js";
 
-const PACKAGE_VERSION = "1.20.1";
+const PACKAGE_VERSION = "1.21.0";
 const USER_AGENT = `postproxy-mcp/${PACKAGE_VERSION} (node ${process.version}; ${process.platform})`;
 
 export class PostProxyClient {
@@ -1610,6 +1610,10 @@ export class PostProxyClient {
     query: Record<string, string | undefined>
   ): Promise<any> {
     return this.request<any>("GET", this.profilePath(profileId, "tiktok", "trending_music", query));
+  }
+
+  async getTiktokCreatorInfo(profileId: string): Promise<any> {
+    return this.request<any>("GET", this.profilePath(profileId, "tiktok", "creator_info"));
   }
 
   async getGoogleBusinessSearchKeywords(

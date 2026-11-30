@@ -1,5 +1,6 @@
 /**
- * Ads tools: definitions and routing in one table.
+ * Ads tools (Meta, Google, LinkedIn, Pinterest and TikTok Ads): definitions
+ * and routing in one table.
  *
  * Every ads tool maps onto exactly one `/api/ads/...` endpoint, so each entry
  * carries the HTTP method and path template next to its schema. Both runtimes
@@ -32,6 +33,8 @@ interface AdsToolSpec {
 // ─── Annotations ──────────────────────────────────────────────────────
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+/** Reads that query public market data outside the user's own account (Google Keyword Planner). */
+const READ_OPEN = { ...READ, openWorldHint: true };
 /** Writes that spend money, change delivery or remove objects on the ad network. */
 const SPEND = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Same, but repeating the call gives the same end state. */
@@ -56,10 +59,12 @@ const PROFILE_ID = str(
   "Ads profile hashid (the profile_id of an ad account in ads_accounts_list). Optional when exactly one ads profile is connected; required when several are."
 );
 const PROFILE_GROUP_ID = str("Profile group hashid, to scope the call to one profile group. Usually not needed.");
-const AD_ACCOUNT_ID = str("Ad account id: the network's own id, from ads_accounts_list (id field)");
+const AD_ACCOUNT_ID = str(
+  "Ad account id: the Postproxy id (id field in ads_accounts_list), not the network's platform_id. It names one ad account of one ads profile, so no profile_id is needed with it."
+);
 const LIVE = bool("Refetch from the ad network before answering instead of using the last synced copy");
 const VALIDATE_ONLY = bool(
-  "Check the request without creating anything. Returns { valid: true, validated: [...] }. On Meta only the parameters and the campaign are dry-run; on Google the whole request is."
+  "Check the request without creating anything. Returns { valid: true, validated: [...] }. Meta and Google only (LinkedIn, Pinterest and TikTok answer 501). On Meta only the parameters and the campaign are dry-run; on Google the whole request is."
 );
 const IDEMPOTENCY_KEY = str(
   "Unique key for this create, sent as the Idempotency-Key header. Reuse the same key when retrying so the object is not created twice."
@@ -70,81 +75,109 @@ const AD_SET_HASHID = str("Ad set id: the Postproxy id (id field of an ad set), 
 const AD_HASHID = str("Ad id: the Postproxy id (id field of an ad), not the network's platform_id");
 
 const STATUSES = ["active", "pending_review", "paused", "rejected", "error", "completed", "archived", "deleted"];
-const BREAKDOWNS = [
-  "age",
-  "gender",
-  "country",
-  "region",
-  "publisher_platform",
-  "platform_position",
-  "device_platform",
-  "impression_device",
-];
+const ADS_PLATFORMS = ["meta_ads", "google_ads", "linkedin_ads", "pinterest_ads", "tiktok_ads"];
+const PLATFORM_FILTER = { type: "string", enum: ADS_PLATFORMS, description: "Only objects of this ad network" };
 
 const LIST_FILTERS: Props = {
   status: { type: "array", items: { type: "string", enum: STATUSES }, description: "Only objects in one of these statuses" },
-  platform: str("Ad network: meta_ads or google_ads"),
+  platform: PLATFORM_FILTER,
   profile_id: str("Only objects of this ads profile (hashid)"),
-  ad_account_id: str("Only objects of this ad account (network id from ads_accounts_list)"),
+  ad_account_id: str("Only objects of this ad account (Postproxy id from ads_accounts_list)"),
   platform_id: str("The object with this network id"),
   post_id: str("Only ads boosting this Postproxy post (post hashid)"),
+  platform_post_id: str("Only ads promoting the post with this network id, whether or not it was published through Postproxy"),
+  has_delivery: bool("true: only objects with impressions; false: only objects with none"),
+  min_spend: num("Only objects that spent at least this much, in the ad account's currency"),
   source: { type: "string", enum: ["all", "postproxy"], description: "all (default) or postproxy (created through Postproxy only)" },
   from: str("ISO 8601. Created on the network at or after this time. No effect on Google Ads."),
   to: str("ISO 8601. Created on the network at or before this time. No effect on Google Ads."),
   search: str("Name contains this text, or exact network id"),
-  sort: { type: "string", enum: ["newest", "oldest"], description: "Default newest" },
+  sort: {
+    type: "string",
+    enum: ["newest", "oldest", "spend_desc", "spend_asc"],
+    description: "Default newest. Objects with no metrics yet come last in both spend orders.",
+  },
   page: num("Page number, 1-based (default 1)"),
   per_page: num("Page size (default 25, max 100)"),
 };
-const FILTER_CAMPAIGN_ID = str("Only objects of this campaign. Network id (campaign_id / platform_id field), not the Postproxy id.");
-const FILTER_AD_SET_ID = str("Only ads of this ad set. Network id (ad_set_id / platform_id field), not the Postproxy id.");
+const INCLUDE_EMPTY = bool("false leaves out campaigns / ad sets with no ads. Default true.");
+const FILTER_CAMPAIGN_ID = str("Only objects of this campaign: its Postproxy id (id field), not the network's platform_id");
+const FILTER_AD_SET_ID = str("Only ads of this ad set: its Postproxy id (id field), not the network's platform_id");
 
 const DATE_RANGE: Props = {
-  from: str("Start date, YYYY-MM-DD. Defaults to 30 days ago. At most 37 months back."),
+  from: str(
+    "Start date, YYYY-MM-DD. Defaults to 30 days ago. At most 37 months back (Pinterest: 914 days; ranges older than 90 days or longer than 90 days are built as a report and may answer 429 with Retry-After: repeat the same request)."
+  ),
   to: str("End date, YYYY-MM-DD. Defaults to today."),
 };
 const BREAKDOWNS_PROP = {
   type: "array",
-  items: { type: "string", enum: BREAKDOWNS },
-  description: "Split the metrics by these dimensions. Meta only; ones the network does not offer come back in unsupported_breakdowns.",
+  items: { type: "string" },
+  description:
+    "Split the metrics by these dimensions; ones the network does not offer come back in unsupported_breakdowns. Meta: age, gender, country, region, publisher_platform, platform_position, device_platform, impression_device. LinkedIn: job_title, job_function, seniority, industry, company, company_size, country, region. Pinterest (last 90 days only): age, gender, country, region, placement, device, interest, keyword. TikTok: age, gender, country, platform, placement, language. Google: none.",
 };
 
 const BUDGET = obj(
-  "Budget in the ad account currency, whole units (10 = 10.00). Meta minimum is the ad account's minimum_daily_budget.",
+  "Budget in the ad account currency, whole units (10 = 10.00). Meta minimum is the ad account's minimum_daily_budget; LinkedIn enforces about 10 USD a day. Pinterest sets it on the campaign; LinkedIn and TikTok on the ad set.",
   {
     amount: num("Amount per day (daily) or for the whole run (lifetime)"),
     type: { type: "string", enum: ["daily", "lifetime"], description: "Default daily. lifetime needs schedule.end (and schedule.start on Google)." },
-    level: { type: "string", enum: ["ad_set", "campaign"], description: "Meta only: which object owns the budget. Default ad_set." },
+    level: {
+      type: "string",
+      enum: ["ad_set", "campaign"],
+      description: "Meta only: which object owns the budget. Default ad_set. LinkedIn and TikTok accept only ad_set, Pinterest only campaign.",
+    },
   }
 );
 const UPDATE_BUDGET = obj("New budget: { amount, type } in the ad account currency, whole units", {
   amount: num("Amount"),
   type: { type: "string", enum: ["daily", "lifetime"] },
+  shared: bool(
+    "Google: must be true to change a budget that is shared with other campaigns (budget.shared is true on the campaign); the change then applies to all of them. Without it the answer is 422."
+  ),
 });
 const SCHEDULE = obj(
-  "When the ad runs. Without end it runs until paused. On Meta end must be at least 30 hours after the start.",
+  "When the ad runs. Without end it runs until paused. On Meta end must be at least 30 hours after the start. Google applies and returns times in the ad account's time zone.",
   {
     start: str("ISO 8601 start time. Defaults to now."),
     end: str("ISO 8601 end time"),
   }
 );
 
-const META_LOCATIONS = obj(
-  "Meta: { countries: [ISO codes], regions: [{ key }], cities: [{ key, radius, distance_unit }], zips: [{ key }], country_groups: [...], custom_locations: [{ latitude, longitude, radius, distance_unit }] }. Keys come from ads_targeting_search with type=location. A radius needs distance_unit mile (10-50) or kilometer (17-80). Google: a plain array of numeric location ids from ads_targeting_search."
-);
+const LOCATIONS = {
+  description:
+    "Meta: { countries: [ISO codes], regions: [{ key }], cities: [{ key, radius, distance_unit }], zips: [{ key }], country_groups: [...], custom_locations: [{ latitude, longitude, radius, distance_unit }] }; keys come from ads_targeting_search with type=location; a radius needs distance_unit mile (10-50) or kilometer (17-80). Google: a plain array of numeric location ids from ads_targeting_search. LinkedIn: { countries: [ISO codes] } and / or an array of location URNs. Pinterest: { countries, metros, regions (such as US-CA), zips }; regions and zips cannot be combined. TikTok: an array of ISO country codes and / or location ids.",
+};
 const TARGETING = obj(
-  "Audience. Meta defaults to US, ages 18-65. Google Search accepts only locations, excluded_locations and location_targeting_type, with locations as arrays of numeric ids.",
+  "Audience. Meta defaults to US, ages 18-65. Google Search accepts only locations, excluded_locations and location_targeting_type; Google Display also placements and topics. LinkedIn, Pinterest and TikTok require locations; LinkedIn takes URNs from ads_targeting_search and no age range. Ids always come from ads_targeting_search on the same ads profile.",
   {
-    locations: META_LOCATIONS,
-    excluded_locations: obj("Same shape as locations"),
-    age_min: num("Meta: minimum age"),
-    age_max: num("Meta: maximum age"),
-    genders: { type: "string", enum: ["all", "male", "female"], description: "Meta. Default all." },
-    interests: strArray("Meta: interest ids from ads_targeting_search (type=interest)"),
-    behaviors: strArray("Meta: behavior ids from ads_targeting_search (type=behavior)"),
-    languages: strArray("Meta: locale ids from ads_targeting_search (type=language). Not for boosts; not accepted by Google Search."),
+    locations: LOCATIONS,
+    excluded_locations: { description: "Same shape as locations" },
+    age_min: num("Minimum age. Meta; Pinterest 18-65; TikTok 13-100 (mapped to its age groups). Not LinkedIn."),
+    age_max: num("Maximum age. Pinterest: 65 means 65 and over."),
+    genders: { type: "string", enum: ["all", "male", "female"], description: "Default all. Not Google." },
+    interests: strArray("Interest ids from ads_targeting_search (type=interest). LinkedIn: URNs."),
+    behaviors: strArray("Meta, LinkedIn: behavior ids / URNs from ads_targeting_search (type=behavior)"),
+    languages: strArray(
+      "Ids from ads_targeting_search (type=language). Meta: locale ids, not for boosts. LinkedIn: interface locales such as en_US. Pinterest: locale codes such as en-US. TikTok: language codes. Not accepted by Google Search."
+    ),
+    work_positions: strArray("Meta (ads_ad_create only), LinkedIn: ids / URNs from ads_targeting_search (type=work_position)"),
+    work_employers: strArray("Meta (ads_ad_create only), LinkedIn: ids / URNs from ads_targeting_search (type=work_employer)"),
+    work_industries: strArray("Meta, ads_ad_create only: ids from ads_targeting_search (type=industry)"),
+    income: strArray("Meta, ads_ad_create only: ids from ads_targeting_search (type=income)"),
+    industries: strArray("LinkedIn: industry URNs"),
+    company_sizes: strArray("LinkedIn: company size URNs"),
+    seniorities: strArray("LinkedIn: seniority URNs, such as urn:li:seniority:6"),
+    job_functions: strArray("LinkedIn: job function URNs"),
+    skills: strArray("LinkedIn: skill URNs"),
+    user_os: strArray("Meta (ads_ad_create only); TikTok: android, ios"),
+    user_device: strArray("Meta (ads_ad_create only); Pinterest: android_mobile, android_tablet, ipad, iphone, web, web_mobile"),
+    placements: strArray("Google Display: websites the ads may show on, such as example.com or news.example.org/sport"),
+    topics: strArray("Google Display: topic ids from ads_targeting_search (type=topic)"),
     advantage_audience: bool("Meta Advantage+ audience. Default false."),
-    platform_targeting: obj("Meta: raw targeting keys passed to the network as they are"),
+    platform_targeting: obj(
+      "Raw targeting passed to the network. Meta, Pinterest (targeting_spec keys; audiences go here) and TikTok (ad group fields): merged over the rest. LinkedIn: a raw targetingCriteria object that replaces everything else in targeting."
+    ),
     location_targeting_type: {
       type: "string",
       enum: ["presence", "presence_or_interest"],
@@ -153,44 +186,79 @@ const TARGETING = obj(
   }
 );
 const CALL_TO_ACTION = obj(
-  "Meta button. Link button: { type, link, link_title } with type LEARN_MORE, APPLY_NOW, SIGN_UP, SHOP_NOW, BOOK_TRAVEL, GET_QUOTE, CONTACT_US, DOWNLOAD or SUBSCRIBE. Messaging: { type, destination } with destination messenger, whatsapp or instagram_dm and type MESSAGE_PAGE, WHATSAPP_MESSAGE or INSTAGRAM_MESSAGE (needs goal engagement).",
+  "Button. Meta link button: { type, link, link_title } with type LEARN_MORE, APPLY_NOW, SIGN_UP, SHOP_NOW, BOOK_TRAVEL, GET_QUOTE, CONTACT_US, DOWNLOAD or SUBSCRIBE (a boost needs goal traffic). Meta messaging: { type, destination } with destination messenger, whatsapp or instagram_dm and type MESSAGE_PAGE, WHATSAPP_MESSAGE or INSTAGRAM_MESSAGE (needs goal engagement). LinkedIn (ads_ad_create only): { type, link } with type APPLY, DOWNLOAD, VIEW_QUOTE, LEARN_MORE (default), SIGN_UP, SUBSCRIBE, REGISTER, JOIN, ATTEND, REQUEST_DEMO, SEE_MORE, BUY_NOW or SHOP_NOW; text and message ads take only link. Pinterest: { type, link } where link overrides the Pin's link. TikTok: { type, link }; goal traffic needs link.",
   {
     type: str("Button type"),
     link: str("Destination URL of a link button"),
-    link_title: str("Link title"),
-    destination: { type: "string", enum: ["messenger", "whatsapp", "instagram_dm"] },
+    link_title: str("Meta: link title"),
+    destination: { type: "string", enum: ["messenger", "whatsapp", "instagram_dm"], description: "Meta messaging button" },
   }
 );
 const ATTACH_TO = obj(
-  "Reuse existing objects instead of creating new ones: { campaign_id } adds a new ad set and ad to a campaign; { campaign_id, ad_set_id } adds only the ad. Both are network ids. With ad_set_id, do not send budget, bid_amount or targeting (Meta) or keywords (Google); with any attach_to, no campaign-level budget.",
+  "Reuse existing objects instead of creating new ones: { campaign_id } adds a new ad set and ad to a campaign; { ad_set_id } adds only the ad (its campaign is implied). Both are Postproxy ids (id field), not platform_id. With ad_set_id, do not send budget, bid_amount or targeting, or keywords (Google); with campaign_id on a campaign that carries its own budget (always on Pinterest), no budget. Not with a campaign-level budget, special_ad_categories or ad_set_budget_sharing_enabled. A LinkedIn ad set holds one ad format, so the ad must match it. Not for Performance Max.",
   {
-    campaign_id: str("Network id of the campaign"),
-    ad_set_id: str("Network id of the ad set; needs campaign_id"),
+    campaign_id: str("Postproxy id of the campaign"),
+    ad_set_id: str("Postproxy id of the ad set"),
   }
 );
+const ATTRIBUTION = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      event: { type: "string", enum: ["click", "view", "engaged_view"] },
+      window_days: { type: "number", enum: [1, 7] },
+    },
+    required: ["event", "window_days"],
+  },
+  description:
+    "Meta: attribution windows of the ad set, [{ event, window_days }]. Meta decides which combinations a goal allows; with the goals offered here that is 1-day click, its default.",
+};
+const ORGANIZATION_ID = str("LinkedIn: the Page the ad runs for. Defaults to the post's Page, then to the ad account's organization_id.");
+const GOALS = ["engagement", "traffic", "awareness", "video_views"];
 const KEYWORDS = {
   type: "array",
   items: {
     type: "object",
     additionalProperties: true,
     properties: {
-      text: str("Keyword text, up to 80 characters and 10 words"),
+      text: str("Keyword text. Google: up to 80 characters and 10 words. Pinterest: up to 120 characters."),
       match_type: { type: "string", enum: ["exact", "phrase", "broad"], description: "Default broad" },
-      bid: num("Max CPC for this keyword, in the account currency"),
+      bid: num("Google: max CPC for this keyword, in the account currency. Pinterest keywords use the ad set's bid."),
     },
     required: ["text"],
   },
-  description: "Google keywords, up to 200",
+  description: "Keywords (Google, up to 200; Pinterest via ads_keywords_create)",
 };
-const NEGATIVE_KEYWORDS = { ...KEYWORDS, description: "Google negative keywords: { text, match_type }. A bid is ignored." };
+const NEGATIVE_KEYWORDS = { ...KEYWORDS, description: "Negative keywords: { text, match_type }. A bid is ignored." };
 const BIDDING = obj(
-  "Google bidding: { strategy, target_cpa, max_cpc }. maximize_clicks (default, optional max_cpc ceiling), manual_cpc (needs max_cpc), maximize_conversions, target_cpa (needs target_cpa).",
+  "Google bidding: { strategy, target_cpa, target_roas, max_cpc }. Search and Display: maximize_clicks (default, optional max_cpc ceiling), manual_cpc (needs max_cpc), maximize_conversions, target_cpa (needs target_cpa). Performance Max: maximize_conversions (default), target_cpa, maximize_conversion_value, target_roas (needs target_roas).",
   {
-    strategy: { type: "string", enum: ["maximize_clicks", "manual_cpc", "maximize_conversions", "target_cpa"] },
+    strategy: {
+      type: "string",
+      enum: ["maximize_clicks", "manual_cpc", "maximize_conversions", "target_cpa", "maximize_conversion_value", "target_roas"],
+    },
     target_cpa: num("Target cost per acquisition"),
+    target_roas: num("Target return on ad spend, a ratio such as 3.5"),
     max_cpc: num("Max cost per click; only with manual_cpc or maximize_clicks"),
   }
 );
+const ASSETS = obj(
+  "Google Performance Max and Display: image URLs, downloaded and uploaded to Google (GIF, JPG or PNG, up to 5120 KB each). Google refuses the whole call when a proportion is off.",
+  {
+    marketing_images: strArray("Landscape images, 1.91:1, at least 600x314. Required (Performance Max: 1 to 20)."),
+    square_marketing_images: strArray("Square images, at least 300x300. Required (Performance Max: 1 to 20; Display: at most 15 with the landscape ones)."),
+    portrait_marketing_images: strArray("Performance Max: up to 20 portrait images (4:5)"),
+    logos: strArray("Square logos, at least 128x128. Required for Performance Max (1 to 5); Display: at most 5 with landscape_logos."),
+    landscape_logos: strArray("Wide logos (4:1), up to 5"),
+    youtube_video_id: str("A YouTube video id"),
+  }
+);
+const PLATFORMS = obj(
+  "Per-network extras, keyed by network. meta_ads: { thumbnail_url } (required when media is a video). linkedin_ads: { format (single_image, video, carousel, document, text, message; normally taken from what you send), locale (default en_US), cost_type (cpc, cpm, cpv; with bid_cap), audience_expansion, audience_network, subject / sender (a urn:li:person URN) / call_to_action_text (message ads) }. pinterest_ads: { placement_group (all, search, browse), auto_targeting (default true), thumbnail_url (video cover) }. tiktok_ads: { identity_id, identity_type (from ads_account_identities), auth_code (Spark Ads authorization code, boost only), authorization_days (7, 30, 60, 180, 365; boost only), thumbnail_url, music_id (image carousel: a song_clip_id from tiktok_trending_music) }."
+);
+const BID_STRATEGY_DESC =
+  "Meta: defaults to bid_cap when bid_amount is sent, else lowest_cost. LinkedIn, Pinterest, TikTok: lowest_cost (default), bid_cap or cost_cap (TikTok: no cost_cap; Pinterest: none for video_views); the last two need bid_amount. Not Google (use bidding).";
 const NETWORK_SETTINGS = obj("Google: { search_partners, display_network }, both default false", {
   search_partners: { type: "boolean" },
   display_network: { type: "boolean" },
@@ -204,24 +272,33 @@ const SPECIAL_AD_CATEGORIES = {
   description: "Meta special ad categories",
 };
 
-/** Meta parameters shared by ads_post_boost and ads_ad_create. */
-const META_AD_SHARED: Props = {
+const OPTIMIZATION_GOAL = str(
+  "Meta, per goal: engagement post_engagement; traffic link_clicks or landing_page_views; awareness reach or impressions; video_views thruplay. LinkedIn (with lowest_cost only): max_click or max_impression for engagement and traffic, max_impression or max_reach for awareness, max_video_view for video_views. Defaults to the first."
+);
+const BID_STRATEGY = { type: "string", enum: ["lowest_cost", "bid_cap", "cost_cap"], description: BID_STRATEGY_DESC };
+const BID_AMOUNT = num("Required with bid_cap / cost_cap, not allowed with lowest_cost. LinkedIn text and message ads always need it.");
+const DSA: Props = {
+  dsa_beneficiary: str("Meta EU DSA beneficiary; send together with dsa_payor. Suggestions: ads_dsa_recommendations."),
+  dsa_payor: str("Meta EU DSA payor; send together with dsa_beneficiary"),
+};
+
+/** Parameters shared by ads_post_boost and ads_ad_create. */
+const AD_SHARED: Props = {
   ad_name: str("Defaults to 'Postproxy Ad - <timestamp>'"),
   campaign_name: str("Defaults to ad_name"),
-  ad_set_name: str("Defaults to ad_name"),
-  optimization_goal: str(
-    "Meta, per goal: engagement post_engagement; traffic link_clicks or landing_page_views; awareness reach or impressions; video_views thruplay. Defaults to the first."
-  ),
-  status: { type: "string", enum: ["active", "paused"], description: "Default active: the ad starts spending once approved. Use paused to create without delivering." },
-  campaign_status: { type: "string", enum: ["active", "paused"], description: "Defaults to status" },
-  ad_set_status: { type: "string", enum: ["active", "paused"], description: "Defaults to status on Meta, to active on Google" },
-  budget: BUDGET,
-  bid_strategy: {
+  ad_set_name: str("Defaults to ad_name. Performance Max: name of the asset group."),
+  optimization_goal: OPTIMIZATION_GOAL,
+  status: {
     type: "string",
-    enum: ["lowest_cost", "bid_cap", "cost_cap"],
-    description: "Meta. Defaults to bid_cap when bid_amount is sent, else lowest_cost.",
+    enum: ["active", "paused"],
+    description:
+      "Default active: the ad starts spending once approved. Use paused to create without delivering (on LinkedIn a paused new ad is a draft).",
   },
-  bid_amount: num("Meta: required with bid_cap / cost_cap, not allowed with lowest_cost"),
+  campaign_status: { type: "string", enum: ["active", "paused"], description: "Defaults to status" },
+  ad_set_status: { type: "string", enum: ["active", "paused"], description: "Defaults to status; to active on Google" },
+  budget: BUDGET,
+  bid_strategy: BID_STRATEGY,
+  bid_amount: BID_AMOUNT,
   schedule: SCHEDULE,
   targeting: TARGETING,
   call_to_action: CALL_TO_ACTION,
@@ -229,21 +306,27 @@ const META_AD_SHARED: Props = {
   url_tags: strArray('Meta: appended to the ad\'s links, e.g. ["utm_source=postproxy"]'),
   special_ad_categories: SPECIAL_AD_CATEGORIES,
   special_ad_category_countries: strArray("Meta: defaults to the countries of the targeted locations"),
-  dsa_beneficiary: str("Meta EU DSA beneficiary; send together with dsa_payor. Suggestions: ads_dsa_recommendations."),
-  dsa_payor: str("Meta EU DSA payor; send together with dsa_beneficiary"),
+  ...DSA,
   attach_to: ATTACH_TO,
   ad_set_budget_sharing_enabled: bool("Meta ad set budget sharing. Not with a lifetime or campaign-level budget, or attach_to."),
+  organization_id: ORGANIZATION_ID,
+  eu_political_advertising: bool("Google, LinkedIn: declares the ad as political advertising. Default false."),
+  platforms: PLATFORMS,
   validate_only: VALIDATE_ONLY,
   idempotency_key: IDEMPOTENCY_KEY,
 };
 
-const ACCOUNT_SCOPE: Props = { ad_account_id: AD_ACCOUNT_ID, profile_id: PROFILE_ID };
+const ACCOUNT_SCOPE: Props = { ad_account_id: AD_ACCOUNT_ID };
 
 const AD_OBJECT =
-  "Returns the ad object: { id, kind, platform, platform_id, ad_account_id, campaign_id, ad_set_id, name, status, platform_status, budget, schedule, targeting, review, metrics, ... }.";
+  "Returns the ad object: { id, kind, platform, platform_id, ad_account_id, platform_ad_account_id, campaign_id, platform_campaign_id, ad_set_id, platform_ad_set_id, name, status, platform_status, budget, schedule, targeting, review, metrics, ... }. id, ad_account_id, campaign_id and ad_set_id are Postproxy ids, the ones every ads tool takes; platform_* are the network's own and are not accepted as input. campaign_id / ad_set_id is null when that parent is not imported.";
 const LIST_RETURNS = "Returns { total, page, per_page, data } from the last background sync (hourly for accounts with live ads).";
 const GOOGLE_ONLY = "Google Ads only; other networks answer 501.";
-const META_ONLY = "Meta only; Google Ads answers 501.";
+const META_ONLY = "Meta only; other networks answer 501.";
+const KEYWORD_NETWORKS = "Google Ads and Pinterest; other networks answer 501.";
+const NETWORK_TERMS =
+  "Naming per network: Google ad set = ad group; LinkedIn campaign = campaign group, ad set = campaign, ad = creative; Pinterest ad = promoted Pin; a Google Performance Max asset group is an ad set with ad_set_type asset_group.";
+const PLAN_LIMIT = "The Free plan creates 2 ads in total (403 beyond that).";
 
 // ─── Spec builders for the three object levels ────────────────────────
 
@@ -275,7 +358,7 @@ function deleteSpec(level: Level, extra: string): AdsToolSpec {
     title: `Delete ${level.title}`,
     method: "DELETE",
     path: `${level.path}/:${level.idArg}`,
-    description: `Delete ${withArticle(level)} on the ad network. This cannot be undone. ${extra} Returns { deleted, id, platform_id, status, removed_parents }. The row stays readable with status deleted.`,
+    description: `Delete ${withArticle(level)} on the ad network. This cannot be undone. ${extra} Pinterest has no delete: the object is archived instead. Returns { deleted, id, platform_id, status, removed_parents }. The row stays readable with status deleted.`,
     annotations: SPEND_IDEMPOTENT,
     properties: { [level.idArg]: level.idProp },
     required: [level.idArg],
@@ -307,7 +390,7 @@ function statusSpecs(level: Level): AdsToolSpec[] {
       name: `ads_${level.noun}_archive`,
       title: `Archive ${level.title}`,
       path: `${level.path}/:${level.idArg}/archive`,
-      description: `Archive ${withArticle(level)}: it stops delivering and is hidden from the network's default views. ${META_ONLY} ${returns}`,
+      description: `Archive ${withArticle(level)}: it stops delivering and is hidden from the network's default views. Not available on Google Ads or TikTok (501). ${returns}`,
       annotations: SPEND_IDEMPOTENT,
     },
   ];
@@ -336,10 +419,11 @@ const SPECS: AdsToolSpec[] = [
     method: "GET",
     path: "/ad_accounts",
     description:
-      "List the ad accounts reachable through the connected ads profiles (Meta Ads and Google Ads). Start here: other ads tools need an ad account id. Returns { total, page, per_page, data: [{ id, name, currency, status, platform, profile_id, billing_status, usable, unusable_reason, ... }] }. status is active, restricted, disabled or closed. An ads connection is its own profile and is connected from the Postproxy app, not through profile_groups_initialize_connection.",
+      "List the ad accounts reachable through the connected ads profiles (Meta, Google, LinkedIn, Pinterest and TikTok Ads). Start here: other ads tools need an ad account id, which is the id field of a row (platform_id is the network's own id and is not accepted as input). Returns { total, page, per_page, data: [{ id, platform_id, name, currency, status, platform, profile_id, billing_status, usable, unusable_reason, ... }] }. status is active, restricted, disabled or closed. An ads connection is its own profile (platform meta_ads, google_ads, linkedin_ads, pinterest_ads or tiktok_ads), separate from the publishing profiles: connect it from the Postproxy app or with profile_groups_initialize_connection (linkedin_ads is in private testing and only connects from the app).",
     annotations: READ,
     properties: {
       profile_id: str("Limit to one ads profile (hashid). Required with live."),
+      platform: { type: "string", enum: ADS_PLATFORMS, description: "Only ad accounts of this ad network" },
       live: bool("Refetch the ad account list from the network before answering. Needs profile_id."),
       page: num("Page number, 1-based"),
       per_page: num("Page size (default 25, max 100)"),
@@ -352,7 +436,7 @@ const SPECS: AdsToolSpec[] = [
     method: "GET",
     path: "/ad_accounts/:ad_account_id",
     description:
-      "Get one ad account: name, currency, status, billing_status, balance, amount_spent, spend_cap, minimum_daily_budget, funding_source, usable and unusable_reason (fields vary by network). Pass profile_id when the same ad account is reachable through several ads profiles.",
+      "Get one ad account: name, currency, status, billing_status, balance, amount_spent, spend_cap, minimum_daily_budget, funding_source, usable and unusable_reason (fields vary by network; LinkedIn adds organization_id, Pinterest country, owner and permissions).",
     annotations: READ,
     properties: { ...ACCOUNT_SCOPE, live: LIVE },
     required: ["ad_account_id"],
@@ -363,7 +447,18 @@ const SPECS: AdsToolSpec[] = [
     method: "GET",
     path: "/ad_accounts/:ad_account_id/health",
     description:
-      "Live check of whether an ad account can run ads right now. Returns { id, status, ready, blockers, checks: [{ id, ok, message }] }. status is ok, attention (fixable, such as a missing payment method) or blocked (disabled or closed). Run this before creating or boosting an ad.",
+      "Live check of whether an ad account can run ads right now. Returns { id, platform_id, status, ready, blockers, checks: [{ id, ok, message }] }. status is ok, attention (fixable, such as a missing payment method) or blocked (disabled or closed). Run this before creating or boosting an ad.",
+    annotations: READ,
+    properties: ACCOUNT_SCOPE,
+    required: ["ad_account_id"],
+  },
+  {
+    name: "ads_account_identities",
+    title: "List Ad Account Identities",
+    method: "GET",
+    path: "/ad_accounts/:ad_account_id/identities",
+    description:
+      "List the TikTok accounts and custom identities an ad can run as on a TikTok Ads account: { data: [{ id, type, name }] }. Use id and type as platforms.tiktok_ads.identity_id and identity_type in ads_ad_create (required there) and ads_post_boost. TikTok Ads only; other networks answer 501.",
     annotations: READ,
     properties: ACCOUNT_SCOPE,
     required: ["ad_account_id"],
@@ -377,7 +472,7 @@ const SPECS: AdsToolSpec[] = [
     path: "/campaigns",
     description: `List ad campaigns across ad accounts, including ones created outside Postproxy (source: platform). ${LIST_RETURNS} Each row is an ad object with kind campaign. For campaigns with their ad sets and ads nested, use ads_tree.`,
     annotations: READ,
-    properties: LIST_FILTERS,
+    properties: { ...LIST_FILTERS, include_empty: INCLUDE_EMPTY },
     required: [],
   },
   getSpec(CAMPAIGN),
@@ -387,18 +482,18 @@ const SPECS: AdsToolSpec[] = [
     method: "POST",
     path: "/campaigns",
     description:
-      "Create an empty campaign to attach ads to later (attach_to.campaign_id in ads_ad_create / ads_post_boost; the campaign's platform_id is the network id to use there). Paused unless status is active. Meta: name, optional goal, optional budget (makes it a campaign-budget campaign), bid_strategy only with a budget. Google: creates a Search campaign and requires budget; also takes bidding, schedule, targeting, network_settings. Returns the campaign.",
+      "Create an empty campaign to put ad sets and ads into later (ads_ad_set_create, or attach_to.campaign_id in ads_ad_create / ads_post_boost, with the campaign's id). Paused unless status is active. Meta: name, optional goal (default engagement), optional budget (makes it a campaign-budget campaign), bid_strategy only with a budget. Google: a Search or Display campaign (campaign_type); requires budget; also takes bidding, schedule, targeting, network_settings; Performance Max cannot be created empty (use ads_ad_create). LinkedIn: a campaign group; optional budget (lifetime total, needs schedule.end) and schedule. Pinterest: budget required, goal defaults to traffic. TikTok: goal defaults to traffic, optional overall budget. Returns the campaign.",
     annotations: SPEND,
     properties: {
       ...ACCOUNT_SCOPE,
       name: str("Campaign name"),
       status: { type: "string", enum: ["active", "paused"], description: "Default paused" },
-      goal: { type: "string", enum: ["engagement", "traffic", "awareness", "video_views"], description: "Meta. Default engagement." },
+      goal: { type: "string", enum: GOALS, description: "Default engagement on Meta, traffic on Pinterest and TikTok. Not Google or LinkedIn." },
       budget: BUDGET,
       bid_strategy: { type: "string", enum: ["lowest_cost", "bid_cap", "cost_cap"], description: "Meta, only with a budget" },
       special_ad_categories: SPECIAL_AD_CATEGORIES,
       special_ad_category_countries: strArray("Meta"),
-      campaign_type: { type: "string", enum: ["search"], description: "Google. Only search can be created." },
+      campaign_type: { type: "string", enum: ["search", "display"], description: "Google. Default search." },
       bidding: BIDDING,
       schedule: SCHEDULE,
       targeting: TARGETING,
@@ -415,7 +510,7 @@ const SPECS: AdsToolSpec[] = [
     method: "PATCH",
     path: "/campaigns/:campaign_id",
     description:
-      "Update a campaign on the ad network. Meta: name, status, budget, bid_strategy, spend_cap. Google: name, status, budget, schedule. A field the network cannot change at this level answers 501. Changing the budget or setting status active changes what the ad account spends. Returns the campaign refetched from the network.",
+      "Update a campaign on the ad network. Meta: name, status, budget, bid_strategy, spend_cap. Google: name, status, budget (a shared budget needs budget.shared: true), schedule, bidding. LinkedIn: name, status, budget (lifetime only), schedule. Pinterest: name, status, budget, schedule. TikTok: name, status, budget. A field the network cannot change at this level answers 501. Changing the budget or setting status active changes what the ad account spends. Returns the campaign refetched from the network.",
     annotations: SPEND_IDEMPOTENT,
     properties: {
       campaign_id: CAMPAIGN_HASHID,
@@ -425,6 +520,10 @@ const SPECS: AdsToolSpec[] = [
       bid_strategy: { type: "string", enum: ["lowest_cost", "bid_cap", "cost_cap"], description: "Meta" },
       spend_cap: num("Meta: campaign spend cap in the account currency"),
       schedule: SCHEDULE,
+      bidding: {
+        ...BIDDING,
+        description: "Google: change the bid strategy. Same object as at create; strategy is required and must be one the campaign's type allows.",
+      },
     },
     required: ["campaign_id"],
   },
@@ -526,9 +625,9 @@ const SPECS: AdsToolSpec[] = [
     title: "List Ad Sets",
     method: "GET",
     path: "/ad_sets",
-    description: `List ad sets (Google: ad groups) across ad accounts. ${LIST_RETURNS} Each row is an ad object with kind ad_set.`,
+    description: `List ad sets across ad accounts. ${LIST_RETURNS} Each row is an ad object with kind ad_set. ${NETWORK_TERMS}`,
     annotations: READ,
-    properties: { ...LIST_FILTERS, campaign_id: FILTER_CAMPAIGN_ID },
+    properties: { ...LIST_FILTERS, campaign_id: FILTER_CAMPAIGN_ID, include_empty: INCLUDE_EMPTY },
     required: [],
   },
   getSpec(AD_SET),
@@ -537,14 +636,28 @@ const SPECS: AdsToolSpec[] = [
     title: "Create Ad Set",
     method: "POST",
     path: "/ad_sets",
-    description: `Create an ad group in an existing Google Ads campaign, optionally with keywords. Active unless status is paused. Meta has no standalone ad set creation: use ads_ad_create or ads_post_boost with attach_to.campaign_id instead. ${GOOGLE_ONLY} Returns the ad set.`,
+    description:
+      "Create an ad set in an existing campaign, with no ad in it; add ads with attach_to: { ad_set_id } in ads_ad_create / ads_post_boost. Active unless status is paused. Each network takes the ad set parameters its boost takes. Meta: budget required unless the campaign carries the budget (then it cannot be sent); targeting.locations required; goal defaults to the campaign's. Google: an ad group, with keywords, negative_keywords and bidding.max_cpc (Search) or targeting.placements / topics (Display). LinkedIn (a campaign in a campaign group): budget and targeting.locations required, goal defaults to traffic; platforms.linkedin_ads.format fixes the ad format (single_image default, video, carousel, document, text, message). Pinterest: targeting.locations required; no budget (it lives on the campaign) and no goal. TikTok: budget and targeting.locations required; the campaign's goal is used. Returns the ad set.",
     annotations: SPEND,
     properties: {
       ...ACCOUNT_SCOPE,
-      campaign_id: str("Network id of the campaign (its platform_id), not the Postproxy id"),
-      name: str("Ad group name"),
+      campaign_id: str("Postproxy id of the campaign to put it in (id field), not its platform_id"),
+      name: str("Ad set name"),
       status: { type: "string", enum: ["active", "paused"], description: "Default active" },
-      bidding: obj("{ max_cpc }: default max CPC for the ad group", { max_cpc: num("Max cost per click") }),
+      goal: { type: "string", enum: GOALS, description: "Meta, LinkedIn. Not Pinterest, TikTok or Google." },
+      budget: BUDGET,
+      bid_strategy: BID_STRATEGY,
+      bid_amount: BID_AMOUNT,
+      optimization_goal: OPTIMIZATION_GOAL,
+      schedule: SCHEDULE,
+      targeting: TARGETING,
+      placements: obj(
+        "Meta manual placements: publisher_platforms, facebook_positions, instagram_positions, messenger_positions, audience_network_positions, threads_positions, device_platforms. Omit for automatic placements."
+      ),
+      ...DSA,
+      organization_id: ORGANIZATION_ID,
+      platforms: PLATFORMS,
+      bidding: obj("Google: { max_cpc }, default max CPC for the ad group", { max_cpc: num("Max cost per click") }),
       keywords: KEYWORDS,
       negative_keywords: NEGATIVE_KEYWORDS,
       validate_only: VALIDATE_ONLY,
@@ -558,7 +671,7 @@ const SPECS: AdsToolSpec[] = [
     method: "PATCH",
     path: "/ad_sets/:ad_set_id",
     description:
-      "Update an ad set on the ad network. Meta: name, status, budget, bid_amount, bid_strategy, targeting, schedule. Google (ad group): name, status, bid_amount (max CPC). A field the network cannot change at this level answers 501. targeting replaces the whole targeting and must include locations. Budget, bid and status changes alter what the ad account spends. Returns the ad set refetched from the network.",
+      "Update an ad set on the ad network. Meta: name, status, budget, bid_amount, bid_strategy, targeting, schedule, attribution. Google ad group: name, status, bid_amount (max CPC) and, for Display, targeting { placements, topics } (replaces the kinds it names; an empty list removes that kind). Google Performance Max asset group: name, status, creative. LinkedIn: name, status, budget, bid_amount, targeting, schedule. Pinterest: name, status, bid_amount, targeting. TikTok: name, status, budget, bid_amount, targeting, schedule. A field the network cannot change at this level answers 501. Except on Google Display, targeting replaces the whole targeting and must include locations. Budget, bid and status changes alter what the ad account spends. Returns the ad set refetched from the network.",
     annotations: SPEND_IDEMPOTENT,
     properties: {
       ad_set_id: AD_SET_HASHID,
@@ -569,6 +682,18 @@ const SPECS: AdsToolSpec[] = [
       bid_strategy: { type: "string", enum: ["lowest_cost", "bid_cap", "cost_cap"], description: "Meta" },
       targeting: TARGETING,
       schedule: SCHEDULE,
+      attribution: ATTRIBUTION,
+      creative: obj(
+        "Google Performance Max asset group: any of final_url, business_name, headlines, long_headlines, descriptions and assets. Each field sent replaces all assets of that kind and must meet the counts and lengths of ads_ad_create; fields left out stay as they are.",
+        {
+          final_url: str("Landing page"),
+          business_name: str("Up to 25 characters"),
+          headlines: strArray("3 to 15, each up to 30 characters"),
+          long_headlines: strArray("1 to 5, each up to 90 characters"),
+          descriptions: strArray("2 to 5, each up to 90 characters"),
+          assets: ASSETS,
+        }
+      ),
     },
     required: ["ad_set_id"],
   },
@@ -582,7 +707,7 @@ const SPECS: AdsToolSpec[] = [
     title: "List Ads",
     method: "GET",
     path: "",
-    description: `List ads across ad accounts, including ones created outside Postproxy (source: platform). ${LIST_RETURNS} Each row is an ad object with kind ad, review status and lifetime metrics. Filter by post_id to find the ads boosting a post.`,
+    description: `List ads across ad accounts, including ones created outside Postproxy (source: platform). ${LIST_RETURNS} Each row is an ad object with kind ad, review status and lifetime metrics (Pinterest: 90-day totals). Filter by post_id or platform_post_id to find the ads promoting a post.`,
     annotations: READ,
     properties: { ...LIST_FILTERS, campaign_id: FILTER_CAMPAIGN_ID, ad_set_id: FILTER_AD_SET_ID },
     required: [],
@@ -594,52 +719,74 @@ const SPECS: AdsToolSpec[] = [
     method: "POST",
     path: "",
     description:
-      "Create an ad from your own creative, together with its campaign and ad set (or attached to existing ones via attach_to). SPENDS REAL MONEY from the ad account once approved unless status is paused: confirm budget, targeting and creative with the user first, and consider validate_only. Meta: needs page_id, link and either media (one image or video URL) or carousel_cards; goal defaults to traffic. Google: creates a Search campaign, ad group, keywords and a responsive search ad atomically; needs final_url, headlines (3-15, max 30 chars), descriptions (2-4, max 90 chars), keywords and budget. Returns the ad. Not idempotent: pass idempotency_key before retrying. To promote an already published post use ads_post_boost.",
+      "Create an ad from your own creative, together with its campaign and ad set (or attached to existing ones via attach_to). SPENDS REAL MONEY from the ad account once approved unless status is paused: confirm budget, targeting and creative with the user first, and consider validate_only. The ad account decides the network. " +
+      "Meta: needs page_id, link and either media (one image or video URL) or carousel_cards; goal defaults to traffic; headlines / bodies / descriptions add copy variants. " +
+      "Google Search (campaign_type search, default): campaign, ad group, keywords and a responsive search ad atomically; needs final_url, headlines (3-15, max 30 chars), descriptions (2-4, max 90 chars), keywords and budget. " +
+      "Google Performance Max (campaign_type performance_max): needs final_url, business_name, headlines (3-15), long_headlines (1-5), descriptions (2-5), assets (marketing_images, square_marketing_images, logos) and budget; no keywords, network_settings or attach_to; returns the campaign plus asset_group_id. " +
+      "Google Display (campaign_type display): needs final_url, business_name, headlines (1-5), long_headlines (exactly 1), descriptions (1-5), assets (marketing_images, square_marketing_images) and budget. " +
+      "LinkedIn: publishes a post that only runs as an ad; needs budget and targeting.locations; goal defaults to traffic; the format follows what you send: media with one image or video plus link; carousel_cards (2-10 image cards); a document URL (.pdf, .ppt, .pptx, .doc, .docx) in media with headline and no link (goal engagement); or platforms.linkedin_ads.format text (headline up to 25 chars, description up to 75, link, bid_amount) or message (platforms.linkedin_ads.subject, body, link, bid_amount; the sender must be approved in Campaign Manager). " +
+      "Pinterest: saves a public Pin to board_id and promotes it; needs board_id, link, budget, targeting.locations and one image URL, one video URL (waits up to a minute for processing; on 429 repeat the same request) or carousel_cards (2-5 image cards). " +
+      "TikTok: needs platforms.tiktok_ads.identity_id (from ads_account_identities), budget, targeting.locations and media with one video URL, or image URLs for a carousel (then platforms.tiktok_ads.music_id is required); body is the ad text (up to 100 chars). " +
+      `Returns the ad. Not idempotent: pass idempotency_key before retrying. ${PLAN_LIMIT} To promote an already published post use ads_post_boost.`,
     annotations: SPEND,
     properties: {
       ...ACCOUNT_SCOPE,
-      ...META_AD_SHARED,
+      ...AD_SHARED,
       goal: {
         type: "string",
-        enum: ["engagement", "traffic", "awareness", "video_views"],
-        description: "Meta. Default traffic.",
+        enum: GOALS,
+        description: "Default traffic (LinkedIn document ads: engagement). Pinterest has no engagement. Not Google.",
       },
       page_id: str("Meta, required: Facebook Page the ad runs as"),
       instagram_account_id: str("Meta: Instagram account to show the ad from"),
-      link: str("Meta, required: destination URL"),
-      media: strArray("Meta: one image or video URL. Send this or carousel_cards."),
+      board_id: str("Pinterest, required: the board the Pin is saved to (a board placement from profiles_placements)"),
+      link: str("Destination URL. Required on Meta, Pinterest and for LinkedIn image / video ads. Not for LinkedIn document ads or Google (use final_url)."),
+      media: strArray(
+        "Media URLs. Meta, LinkedIn, Pinterest: one image or video URL (LinkedIn also one document URL). TikTok: one video URL, or several image URLs for a carousel. Send this or carousel_cards."
+      ),
       carousel_cards: {
         type: "array",
         items: {
           type: "object",
           properties: {
-            media: str("Image or video URL"),
-            link: str("Card destination URL"),
+            media: str("Image URL (Meta: image or video)"),
+            link: str("Card destination URL. Defaults to the top-level link on LinkedIn and Pinterest."),
             headline: str("Card headline"),
-            description: str("Card description"),
+            description: str("Card description. Meta, Pinterest."),
           },
           required: ["media"],
         },
-        description: "Meta: 2 to 10 carousel cards",
+        description: "Carousel cards. Meta and LinkedIn: 2 to 10. Pinterest: 2 to 5. TikTok: up to 35, media only.",
       },
-      headline: str("Meta: ad headline"),
-      body: str("Meta: primary text"),
-      description: str("Meta: link description"),
-      platforms: obj("Per-network extras. platforms.meta_ads.thumbnail_url is required when media is a video."),
+      headline: str("Ad headline. LinkedIn: title under the media (required for document and text ads)."),
+      body: str("Primary text. LinkedIn: post text or the message of a message ad. TikTok: ad text, up to 100 characters."),
+      description: str("Meta: link description. LinkedIn text ads: required, up to 75 characters."),
+      bodies: strArray("Meta: primary text variants, up to 5. Not with carousel_cards or attach_to.ad_set_id."),
+      attribution: ATTRIBUTION,
       placements: obj(
         "Meta manual placements: publisher_platforms, facebook_positions, instagram_positions, messenger_positions, audience_network_positions, threads_positions, device_platforms. Omit for automatic placements."
       ),
-      campaign_type: { type: "string", enum: ["search"], description: "Google. Default search; other types cannot be created." },
+      campaign_type: {
+        type: "string",
+        enum: ["search", "performance_max", "display"],
+        description: "Google. Default search. With attach_to the type is taken from the campaign.",
+      },
       final_url: str("Google, required: landing page URL"),
-      headlines: strArray("Google, required: 3 to 15 unique headlines, each up to 30 characters"),
-      descriptions: strArray("Google, required: 2 to 4 unique descriptions, each up to 90 characters"),
-      path1: str("Google: display path, up to 15 characters"),
-      path2: str("Google: second display path, up to 15 characters; needs path1"),
+      business_name: str("Google Performance Max and Display, required: up to 25 characters"),
+      headlines: strArray(
+        "Google, required: unique headlines, each up to 30 characters (Search and Performance Max 3 to 15, Display 1 to 5). Meta: headline variants, up to 5; Meta mixes variants and shows what performs best (not with carousel_cards or attach_to.ad_set_id)."
+      ),
+      long_headlines: strArray("Google Performance Max (1 to 5) and Display (exactly 1), required: each up to 90 characters"),
+      descriptions: strArray(
+        "Google, required: unique descriptions, each up to 90 characters (Search 2 to 4, Performance Max 2 to 5, Display 1 to 5). Meta: link description variants, up to 5."
+      ),
+      assets: ASSETS,
+      path1: str("Google Search: display path, up to 15 characters"),
+      path2: str("Google Search: second display path, up to 15 characters; needs path1"),
       keywords: KEYWORDS,
       negative_keywords: NEGATIVE_KEYWORDS,
       bidding: BIDDING,
       network_settings: NETWORK_SETTINGS,
-      eu_political_advertising: bool("Google. Default false."),
     },
     required: ["ad_account_id"],
   },
@@ -649,7 +796,7 @@ const SPECS: AdsToolSpec[] = [
     method: "PATCH",
     path: "/:ad_id",
     description:
-      "Update an ad on the ad network. Meta: name, status; budget, bid_amount, targeting and schedule are applied to the ad's ad set (an ad whose budget lives on its campaign answers 422 for budget: update the campaign). Google: status only. The creative cannot be edited (501). targeting replaces the whole targeting and must include locations. Budget, bid and status changes alter what the ad account spends. Returns the ad refetched from the network.",
+      "Update an ad on the ad network. Meta: name, status, creative; budget, bid_amount, targeting and schedule are applied to the ad's ad set (an ad whose budget lives on its campaign answers 422 for budget: update the campaign). Google: status only. LinkedIn, Pinterest, TikTok: name and status; change budget, bid or targeting on the ad set or campaign instead. A field the network cannot change at this level answers 501. targeting replaces the whole targeting and must include locations. Budget, bid and status changes alter what the ad account spends. Returns the ad refetched from the network.",
     annotations: SPEND_IDEMPOTENT,
     properties: {
       ad_id: AD_HASHID,
@@ -659,6 +806,9 @@ const SPECS: AdsToolSpec[] = [
       bid_amount: num("Bid in the account currency"),
       targeting: TARGETING,
       schedule: SCHEDULE,
+      creative: obj(
+        "Meta only, for ads created with ads_ad_create: any of headline, body, description, link, media (one image URL), thumbnail_url, carousel_cards, call_to_action { type, link } and, on an ad created with copy variants, headlines, bodies, descriptions. Fields left out keep their value. Meta creates a new creative and points the ad at it, so creative.id changes and the ad goes back into review. Not possible: a boosted post (501; edit the post), replacing a video (501), adding variants to an ad created without them (422)."
+      ),
     },
     required: ["ad_id"],
   },
@@ -681,7 +831,7 @@ const SPECS: AdsToolSpec[] = [
     title: "Preview Ad",
     method: "GET",
     path: "/:ad_id/preview",
-    description: `Render an ad as it appears in a placement. Returns { id, platform_id, previews: [{ format, body }] } where body is the network's iframe HTML. ${META_ONLY}`,
+    description: `Render an ad as it appears in a placement. Returns { id, platform_id, previews: [{ format, body }] } where body is the network's iframe HTML. Meta and Pinterest only (Pinterest returns one preview with format PIN and a url kept for 7 days); other networks answer 501.`,
     annotations: READ,
     properties: {
       ad_id: AD_HASHID,
@@ -700,7 +850,7 @@ const SPECS: AdsToolSpec[] = [
             "RIGHT_COLUMN_STANDARD",
           ],
         },
-        description: "Placements to render. Default DESKTOP_FEED_STANDARD.",
+        description: "Meta: placements to render. Default DESKTOP_FEED_STANDARD.",
       },
     },
     required: ["ad_id"],
@@ -713,27 +863,34 @@ const SPECS: AdsToolSpec[] = [
     method: "POST",
     path: "/boost_post",
     description:
-      "Turn a published Facebook or Instagram post into a paid ad. Creates the campaign, ad set and ad in one call (or attaches to existing ones via attach_to) and returns the ad. SPENDS REAL MONEY from the ad account once approved unless status is paused: confirm the budget and targeting with the user first, and consider validate_only. Needs ad_account_id, a budget (unless attach_to.ad_set_id) and either post_id (a Postproxy post) or platform_post_id + platform. Instagram posts can be boosted only when the Instagram profile was connected via Facebook Login, and not with goal traffic. Not idempotent: pass idempotency_key before retrying. " +
-      META_ONLY,
+      "Turn a published post into a paid ad. Creates the campaign, ad set and ad in one call (or attaches to existing ones via attach_to) and returns the ad. SPENDS REAL MONEY from the ad account once approved unless status is paused: confirm the budget and targeting with the user first, and consider validate_only. Needs ad_account_id, a budget (unless attach_to says otherwise) and either post_id (a Postproxy post) or platform_post_id. The ad account decides the network. " +
+      "Meta: Facebook or Instagram posts; platform_post_id needs platform. An Instagram post can be boosted whichever way its profile was connected, provided the ads connection manages the Facebook Page linked to that Instagram account (422 otherwise); goal traffic is not available for Instagram. " +
+      "LinkedIn: only posts published as a Page, with one image, a link, text, a video or a document (multi-image posts and polls answer 422); platform_post_id is a urn:li:share or urn:li:ugcPost URN; needs targeting.locations; no age range, call_to_action, tracking, special_ad_categories or DSA fields. " +
+      "Pinterest: promotes a Pin (platform_post_id is the Pin id); goal traffic (default), awareness or video_views; needs targeting.locations; the budget is set on the campaign. " +
+      "TikTok: a Spark Ad; goal video_views (default), traffic (needs call_to_action.link), awareness or engagement; needs targeting.locations. The TikTok account that owns the post is taken from platforms.tiktok_ads.auth_code, then identity_id, then the accounts linked to the ad account; failing those, a post published through a TikTok Business profile on Postproxy is authorized automatically (for platforms.tiktok_ads.authorization_days). Otherwise 422 lists the linked accounts. " +
+      `Google Ads cannot boost posts (501). Not idempotent: pass idempotency_key before retrying. ${PLAN_LIMIT}`,
     annotations: SPEND,
     properties: {
       ...ACCOUNT_SCOPE,
-      post_id: str("Postproxy post hashid of a post published to Facebook or Instagram. Send this or platform_post_id."),
-      platform_post_id: str("The network's post id, for a post not published through Postproxy. Needs platform."),
+      post_id: str("Postproxy post hashid of a post published to the ad account's network. Send this or platform_post_id."),
+      platform_post_id: str(
+        "The network's post id, for a post not published through Postproxy. Meta: needs platform. LinkedIn: a urn:li:share or urn:li:ugcPost URN. Pinterest: a Pin id. TikTok: a post id."
+      ),
       platform: {
         type: "string",
         enum: ["facebook", "instagram"],
-        description: "Required with platform_post_id. With post_id, picks the placement when the post went to both.",
+        description: "Meta: required with platform_post_id. With post_id, picks the placement when the post went to both.",
       },
       post_profile_id: str("Profile hashid that picks one placement of the post when several can be boosted"),
-      page_id: str("Facebook Page id. Needed with platform_post_id when the id does not contain it."),
-      instagram_account_id: str("Instagram account id. Required with an Instagram platform_post_id."),
+      page_id: str("Meta: Facebook Page id. Needed with platform_post_id when the id does not contain it."),
+      instagram_account_id: str("Meta: Instagram account id. Required with an Instagram platform_post_id."),
       goal: {
         type: "string",
-        enum: ["engagement", "traffic", "awareness", "video_views"],
-        description: "Default engagement. traffic is not available for Instagram and is required for a link button.",
+        enum: GOALS,
+        description:
+          "Default engagement on Meta and LinkedIn, traffic on Pinterest (which has no engagement), video_views on TikTok. On Meta, traffic is not available for Instagram and is required for a link button.",
       },
-      ...META_AD_SHARED,
+      ...AD_SHARED,
     },
     required: ["ad_account_id"],
   },
@@ -759,13 +916,12 @@ const SPECS: AdsToolSpec[] = [
     method: "GET",
     path: "/insights",
     description:
-      "One live performance report across many objects of an ad account: one row per object per day. Send either ids (Postproxy ids of that level, same ad account) or ad_account_id (every object of that level). Returns { level, platform, ad_account_id, currency, range, totals: { spend, impressions, clicks }, data: [{ date, platform_id, ...metrics }], unsupported_breakdowns, next_page_token, cached }; totals cover the returned page. For a single object use the *_analytics tools.",
+      "One live performance report across many objects of an ad account: one row per object per day. Send either ids (Postproxy ids of that level, same ad account) or ad_account_id (every object of that level). Returns { level, platform, ad_account_id, platform_ad_account_id, currency, range, totals: { spend, impressions, clicks }, data: [{ id, date, platform_id, ...metrics }], unsupported_breakdowns, next_page_token, cached }; a row's id is null for an object that is not imported; totals cover the returned page. LinkedIn takes at most 2 breakdowns, is not paginated and, below account level, needs ids (at most 10) with breakdowns. Pinterest and TikTok take one breakdown per request. For a single object use the *_analytics tools.",
     annotations: READ,
     properties: {
       level: { type: "string", enum: ["account", "campaign", "ad_set", "ad"], description: "What each row is" },
       ids: strArray("Up to 50 Postproxy ids (id field) of that level, all in one ad account. Not with level=account."),
-      ad_account_id: str("Network id of the ad account, to report on every object of that level. Send this or ids."),
-      profile_id: PROFILE_ID,
+      ad_account_id: str("Postproxy id of the ad account, to report on every object of that level. Send this or ids."),
       ...DATE_RANGE,
       metrics: strArray("Subset of metric names to return (spend, impressions, reach, clicks, ctr, cpc, cpm, conversions, roas, ...). Default: all."),
       breakdowns: BREAKDOWNS_PROP,
@@ -781,20 +937,36 @@ const SPECS: AdsToolSpec[] = [
     method: "GET",
     path: "/search_targeting",
     description:
-      "Look up targeting options on the ad network and get the ids to use in targeting: interests, behaviors, languages, and location keys (the key of a region or city on Meta, a numeric location id on Google). Returns { data: [{ id, name, type, path, audience_size_lower, audience_size_upper, country_code, region, region_id }], next_page_token, cached }. Meta supports every type; Google only location and language.",
+      "Look up targeting options on the ad network of an ads profile and get the ids to use in targeting: interests, behaviors, languages, and location keys (the key of a region or city on Meta, a numeric location id on Google, a URN on LinkedIn). Ids are network-specific, so search on the profile the ad will run on. Returns { data: [{ id, name, type, path, audience_size_lower, audience_size_upper, country_code, region, region_id, supports_region, supports_city }], next_page_token, cached }. Types per network: Meta interest, interest_suggestion, behavior, income, industry, location, language, work_position, work_employer. Google location, language, topic (Display). LinkedIn location, skill, work_position, work_employer, interest (need q), industry (q optional), language, job_function, seniority, company_size, behavior (full list; q filters). Pinterest and TikTok location, interest, language (full list; q filters).",
     annotations: READ,
     properties: {
       profile_id: PROFILE_ID,
       type: {
         type: "string",
-        enum: ["interest", "interest_suggestion", "behavior", "income", "industry", "location", "language", "work_position", "work_employer"],
+        enum: [
+          "interest",
+          "interest_suggestion",
+          "behavior",
+          "income",
+          "industry",
+          "location",
+          "language",
+          "work_position",
+          "work_employer",
+          "topic",
+          "skill",
+          "job_function",
+          "seniority",
+          "company_size",
+        ],
         description: "What to search. For interest_suggestion, q is an interest name to get related ones.",
       },
       q: str("Search text. Optional for behavior, income, industry (lists all) and for location with location_type=region."),
       location_type: {
         type: "string",
         enum: ["country", "country_group", "region", "city", "subcity", "neighborhood", "zip", "metro"],
-        description: "Narrow a location search. Google supports country, region, city, zip, metro.",
+        description:
+          "Narrow a location search. Google: country, region, city, zip, metro. Pinterest: country (default), region, metro. TikTok: country (default), region, city. Not used by LinkedIn.",
       },
       country_code: str("ISO country code, to narrow a location search"),
       region_id: str("Region id, to narrow a location search"),
@@ -829,12 +1001,12 @@ const SPECS: AdsToolSpec[] = [
     title: "List Keywords",
     method: "GET",
     path: "/keywords",
-    description: `List the keywords of a Google Ads account with their metrics over a date range. Returns { data: [{ id, text, match_type, status, bid, quality_score, campaign_id, ad_set_id, review, metrics }], range }. A keyword id is <ad group id>~<criterion id>. ${GOOGLE_ONLY}`,
+    description: `List the keywords of an ad account. Google: with metrics over a date range, { data: [{ id, text, match_type, status, bid, quality_score, campaign_id, platform_campaign_id, ad_set_id, platform_ad_set_id, review, metrics }], range }; a keyword id is the network's <ad group id>~<criterion id>. Pinterest: needs ad_set_id or campaign_id; rows are { id, text, match_type, status, level, ad_set_id, platform_ad_set_id } without metrics (use the keyword breakdown in analytics for performance). ${KEYWORD_NETWORKS}`,
     annotations: READ,
     properties: {
       ...ACCOUNT_SCOPE,
-      campaign_id: str("Only keywords of this campaign (network id)"),
-      ad_set_id: str("Only keywords of this ad group (network id)"),
+      campaign_id: str("Only keywords of this campaign (Postproxy id)"),
+      ad_set_id: str("Only keywords of this ad set (Postproxy id)"),
       status: { type: "string", enum: ["active", "paused"] },
       ...DATE_RANGE,
     },
@@ -845,11 +1017,11 @@ const SPECS: AdsToolSpec[] = [
     title: "Add Keywords",
     method: "POST",
     path: "/keywords",
-    description: `Add keywords to a Google Ads ad group. New keywords start matching searches and spending right away when the ad group is active. Returns { data: [{ id }] }. ${GOOGLE_ONLY}`,
+    description: `Add keywords to an ad set (a Google ad group or Pinterest ad group). New keywords start matching searches and spending right away when the ad set is active. Pinterest keywords take no bid. Returns { data: [{ id }] }. ${KEYWORD_NETWORKS}`,
     annotations: SPEND,
     properties: {
       ...ACCOUNT_SCOPE,
-      ad_set_id: str("Network id of the ad group"),
+      ad_set_id: str("Postproxy id of the ad set (ad group)"),
       keywords: KEYWORDS,
     },
     required: ["ad_account_id", "ad_set_id", "keywords"],
@@ -859,10 +1031,10 @@ const SPECS: AdsToolSpec[] = [
     title: "Update Keyword",
     method: "PATCH",
     path: "/keywords/:keyword_id",
-    description: `Pause or activate a Google Ads keyword and / or change its max CPC bid. Returns { id, updated, status, bid }. ${GOOGLE_ONLY}`,
+    description: `Pause or activate a Google Ads keyword and / or change its max CPC bid. Returns { id, updated, status, bid }. ${GOOGLE_ONLY} (There is nothing to change on a Pinterest keyword.)`,
     annotations: SPEND_IDEMPOTENT,
     properties: {
-      keyword_id: str("Keyword id from ads_keywords_list: <ad group id>~<criterion id>"),
+      keyword_id: str("Keyword id from ads_keywords_list (Google: <ad group id>~<criterion id>)"),
       ...ACCOUNT_SCOPE,
       status: { type: "string", enum: ["active", "paused"] },
       bid: num("Max CPC in the account currency"),
@@ -874,10 +1046,10 @@ const SPECS: AdsToolSpec[] = [
     title: "Remove Keyword",
     method: "DELETE",
     path: "/keywords/:keyword_id",
-    description: `Remove a keyword from a Google Ads ad group. Returns { deleted, id }. ${GOOGLE_ONLY}`,
+    description: `Remove a keyword from an ad set (Pinterest archives it). Returns { deleted, id }. ${KEYWORD_NETWORKS}`,
     annotations: SPEND_IDEMPOTENT,
     properties: {
-      keyword_id: str("Keyword id from ads_keywords_list: <ad group id>~<criterion id>"),
+      keyword_id: str("Keyword id from ads_keywords_list (Google: <ad group id>~<criterion id>)"),
       ...ACCOUNT_SCOPE,
     },
     required: ["keyword_id", "ad_account_id"],
@@ -887,12 +1059,12 @@ const SPECS: AdsToolSpec[] = [
     title: "List Negative Keywords",
     method: "GET",
     path: "/negative_keywords",
-    description: `List negative keywords of a Google Ads campaign (campaign_id) or ad group (ad_set_id). Returns { data: [{ id, level, text, match_type, campaign_id, ad_set_id }] }. ${GOOGLE_ONLY}`,
+    description: `List negative keywords of a campaign (campaign_id) or ad set (ad_set_id). Returns { data: [{ id, level, text, match_type, campaign_id, ad_set_id }] }. ${KEYWORD_NETWORKS}`,
     annotations: READ,
     properties: {
       ...ACCOUNT_SCOPE,
-      campaign_id: str("Network id of the campaign, for campaign-level negatives. Send this or ad_set_id."),
-      ad_set_id: str("Network id of the ad group, for ad-group-level negatives"),
+      campaign_id: str("Postproxy id of the campaign, for campaign-level negatives. Send this or ad_set_id."),
+      ad_set_id: str("Postproxy id of the ad set, for ad-set-level negatives"),
     },
     required: ["ad_account_id"],
   },
@@ -901,12 +1073,12 @@ const SPECS: AdsToolSpec[] = [
     title: "Add Negative Keywords",
     method: "POST",
     path: "/negative_keywords",
-    description: `Add negative keywords to a Google Ads campaign (campaign_id) or ad group (ad_set_id), so ads stop showing for those searches. Returns { data: [{ id }] }. ${GOOGLE_ONLY}`,
+    description: `Add negative keywords to a campaign (campaign_id) or ad set (ad_set_id), so ads stop showing for those searches. Returns { data: [{ id }] }. ${KEYWORD_NETWORKS}`,
     annotations: SPEND,
     properties: {
       ...ACCOUNT_SCOPE,
-      campaign_id: str("Network id of the campaign. Send this or ad_set_id."),
-      ad_set_id: str("Network id of the ad group"),
+      campaign_id: str("Postproxy id of the campaign. Send this or ad_set_id."),
+      ad_set_id: str("Postproxy id of the ad set"),
       keywords: NEGATIVE_KEYWORDS,
     },
     required: ["ad_account_id", "keywords"],
@@ -916,11 +1088,11 @@ const SPECS: AdsToolSpec[] = [
     title: "Remove Negative Keyword",
     method: "DELETE",
     path: "/negative_keywords/:negative_keyword_id",
-    description: `Remove a negative keyword, so ads can show for that search again. ${GOOGLE_ONLY}`,
+    description: `Remove a negative keyword, so ads can show for that search again (Pinterest archives it). ${KEYWORD_NETWORKS}`,
     annotations: SPEND_IDEMPOTENT,
     properties: {
       negative_keyword_id: str(
-        "Id from ads_negative_keywords_list: campaign~<campaign id>~<criterion id> or ad_set~<ad group id>~<criterion id>"
+        "Id from ads_negative_keywords_list (Google: campaign~<campaign id>~<criterion id> or ad_set~<ad group id>~<criterion id>)"
       ),
       ...ACCOUNT_SCOPE,
     },
@@ -933,12 +1105,12 @@ const SPECS: AdsToolSpec[] = [
     title: "List Search Terms",
     method: "GET",
     path: "/search_terms",
-    description: `What people actually searched for before seeing a Google ad, with metrics: top 1000 by impressions. Returns { data: [{ term, status, campaign_id, ad_set_id, metrics }] }. Use it to find new keywords and negative keywords. ${GOOGLE_ONLY}`,
+    description: `What people actually searched for before seeing a Google ad, with metrics: top 1000 by impressions. Returns { data: [{ term, status, campaign_id, platform_campaign_id, ad_set_id, platform_ad_set_id, metrics }] }. Use it to find new keywords and negative keywords. ${GOOGLE_ONLY}`,
     annotations: READ,
     properties: {
       ...ACCOUNT_SCOPE,
-      campaign_id: str("Only this campaign (network id)"),
-      ad_set_id: str("Only this ad group (network id)"),
+      campaign_id: str("Only this campaign (Postproxy id)"),
+      ad_set_id: str("Only this ad group (Postproxy id)"),
       ...DATE_RANGE,
     },
     required: ["ad_account_id"],
@@ -949,7 +1121,7 @@ const SPECS: AdsToolSpec[] = [
     method: "POST",
     path: "/generate_keyword_ideas",
     description: `Google Keyword Planner: keyword ideas from seed keywords and / or a URL. Returns up to 100 rows { text, avg_monthly_searches, competition, competition_index, low_bid, high_bid }. Creates nothing. ${GOOGLE_ONLY}`,
-    annotations: READ,
+    annotations: READ_OPEN,
     properties: {
       ...ACCOUNT_SCOPE,
       keywords: strArray("Seed keywords, up to 20. Send this and / or url."),
@@ -965,7 +1137,7 @@ const SPECS: AdsToolSpec[] = [
     method: "POST",
     path: "/keyword_historical_metrics",
     description: `Google Keyword Planner: search volume and bid ranges for specific keywords. Returns { text, avg_monthly_searches, competition, competition_index, low_bid, high_bid, monthly_searches: [{ year, month, searches }] } per keyword. Creates nothing. ${GOOGLE_ONLY}`,
-    annotations: READ,
+    annotations: READ_OPEN,
     properties: {
       ...ACCOUNT_SCOPE,
       keywords: strArray("Keywords to look up, up to 20"),

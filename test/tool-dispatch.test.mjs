@@ -68,9 +68,13 @@ test('initialize_connection offers instagram facebook-login onboarding', () => {
 });
 
 test('read-only tools are neither destructive nor open-world', () => {
+  // Keyword Planner lookups query Google's public market data from arbitrary seed
+  // keywords or a URL, not the user's own account: the plugin portal scan wants
+  // openWorldHint: true on them.
+  const openWorldReads = new Set(['ads_keyword_ideas_generate', 'ads_keyword_historical_metrics']);
   for (const tool of TOOL_DEFINITIONS.filter((t) => t.annotations.readOnlyHint === true)) {
     assert.equal(tool.annotations.destructiveHint, false, `${tool.name} read-only but destructive`);
-    assert.equal(tool.annotations.openWorldHint, false, `${tool.name} read-only but open-world`);
+    assert.equal(tool.annotations.openWorldHint, openWorldReads.has(tool.name), `${tool.name} read-only open-world mismatch`);
   }
 });
 
@@ -90,6 +94,7 @@ test('tools that publish or send to third-party platforms are marked destructive
     'ads_ad_resume', 'ads_ad_set_resume', 'ads_campaign_resume',
     'ads_ad_delete', 'ads_ad_set_delete', 'ads_campaign_delete',
     'ads_keywords_create', 'ads_keyword_update', 'ads_keyword_delete',
+    'facebook_page_update', 'profile_groups_initialize_connection',
   ];
   for (const name of irreversible) {
     const tool = TOOL_DEFINITIONS.find((t) => t.name === name);
@@ -135,7 +140,7 @@ test('instagram reel audio params pass local validation', async () => {
 test('ads tools map onto /ads endpoints and never require profile_id', async () => {
   const { buildAdsRequest, isAdsTool } = await import(join(root, 'dist/tools/ads-definitions.js'));
   const ads = TOOL_DEFINITIONS.filter((t) => t.name.startsWith('ads_'));
-  assert.equal(ads.length, 53);
+  assert.equal(ads.length, 54);
   for (const tool of ads) {
     assert.ok(isAdsTool(tool.name), `${tool.name} has no route`);
     assert.ok(!tool.inputSchema.required.includes('profile_id'), `${tool.name} must not require profile_id`);
@@ -170,6 +175,15 @@ test('ads requests split arguments into path, query, body and headers', async ()
     '/ads/keywords/12~34?ad_account_id=9'
   );
   assert.equal(buildAdsRequest('ads_account_get', { ad_account_id: '9', live: true }).path, '/ads/ad_accounts/9?live=true');
+  assert.equal(buildAdsRequest('ads_account_identities', { ad_account_id: 'Yq7HnB' }).path, '/ads/ad_accounts/Yq7HnB/identities');
+  assert.equal(
+    buildAdsRequest('ads_campaigns_list', { has_delivery: true, sort: 'spend_desc', include_empty: false }).path,
+    '/ads/campaigns?has_delivery=true&sort=spend_desc&include_empty=false'
+  );
+  assert.deepEqual(
+    buildAdsRequest('ads_post_boost', { ad_account_id: 'a', post_id: 'p', attach_to: { ad_set_id: 's' } }).body,
+    { ad_account_id: 'a', post_id: 'p', attach_to: { ad_set_id: 's' } }
+  );
   assert.deepEqual(buildAdsRequest('ads_campaign_ad_schedule_update', { campaign_id: 'c', schedule: [] }).body, { schedule: [] });
   assert.throws(() => buildAdsRequest('ads_campaign_get', {}), /campaign_id is required/);
 });
