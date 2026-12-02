@@ -242,6 +242,9 @@ export const PinterestParamsSchema = z.object({
 }).passthrough();
 
 // Twitter/X parameters validation
+// Tweet ID or tweet URL — mirrors PostProfile::TWITTER_TWEET_ID_FORMAT in the app
+const TWEET_REFERENCE = /^(?:https?:\/\/\S+\/status(?:es)?\/)?(\d{1,19})(?:[/?#]\S*)?$/;
+
 export const TwitterParamsSchema = z.object({
   format: z.enum(["post", "poll"], {
     errorMap: () => ({ message: "X format must be 'post' or 'poll'" }),
@@ -253,7 +256,26 @@ export const TwitterParamsSchema = z.object({
   poll_duration_minutes: z.number().int().min(5).max(10080, {
     message: "X poll_duration_minutes must be between 5 and 10080",
   }).optional(),
-}).passthrough();
+  reply_settings: z.enum(["following", "mentionedUsers", "subscribers", "verified"], {
+    errorMap: () => ({ message: "X reply_settings must be 'following', 'mentionedUsers', 'subscribers' or 'verified'" }),
+  }).optional(),
+  quote_tweet_id: z.string().regex(TWEET_REFERENCE, {
+    message: "X quote_tweet_id must be a tweet ID or tweet URL",
+  }).optional(),
+  reply_to_tweet_id: z.string().regex(TWEET_REFERENCE, {
+    message: "X reply_to_tweet_id must be a tweet ID or tweet URL",
+  }).optional(),
+  made_with_ai: z.boolean().optional(),
+  paid_partnership: z.boolean().optional(),
+}).passthrough().superRefine((params, ctx) => {
+  if (params.reply_to_tweet_id && params.reply_settings) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["reply_settings"],
+      message: "X reply_settings can't be combined with reply_to_tweet_id",
+    });
+  }
+});
 
 // Threads parameters validation
 export const ThreadsParamsSchema = z.object({

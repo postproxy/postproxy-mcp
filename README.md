@@ -1753,6 +1753,13 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `format`: "post" | "poll"
 - `alt_text`: String or array - image alt text, max 1,000 chars
 - `poll_options` / `poll_duration_minutes`: poll format — 2-4 options of ≤25 chars, 5-10080 minutes
+- `reply_settings`: "following" | "mentionedUsers" | "subscribers" | "verified" — who can reply (post and poll); everyone when omitted
+- `quote_tweet_id`: String - tweet ID or URL to quote
+- `reply_to_tweet_id`: String - tweet ID or URL to reply to; can't be combined with `reply_settings`
+- `made_with_ai`: Boolean - label AI-generated media (ignored on tweets without media)
+- `paid_partnership`: Boolean - label the tweet as a paid partnership
+- In a thread, `reply_settings`, `quote_tweet_id` and `reply_to_tweet_id` apply to the first tweet; `made_with_ai` and `paid_partnership` to every tweet
+- Media: video up to 20 min, 512 MB
 
 **Threads:**
 - `alt_text`: String or array - image alt text

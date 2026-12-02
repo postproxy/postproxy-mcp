@@ -137,6 +137,18 @@ test('instagram reel audio params pass local validation', async () => {
   assert.equal(PostPublishSchema.safeParse({ ...base, platforms: { instagram: { video_volume: 101 } } }).success, false);
 });
 
+test('twitter reply/quote/label params pass local validation', async () => {
+  const { PostPublishSchema } = await import(join(root, 'dist/utils/validation.js'));
+  const ok = (twitter) => PostPublishSchema.safeParse({ content: 'x', profiles: ['twitter'], platforms: { twitter } }).success;
+  assert.ok(ok({ reply_settings: 'following', made_with_ai: true, paid_partnership: true }));
+  assert.ok(ok({ format: 'poll', poll_options: ['a', 'b'], poll_duration_minutes: 60, reply_settings: 'verified' }));
+  assert.ok(ok({ quote_tweet_id: 'https://x.com/postproxy/status/1895000000000000001?s=20' }));
+  assert.ok(ok({ reply_to_tweet_id: '1895000000000000001' }));
+  assert.equal(ok({ reply_settings: 'everyone' }), false);
+  assert.equal(ok({ quote_tweet_id: 'not-a-tweet' }), false);
+  assert.equal(ok({ reply_to_tweet_id: '1895000000000000001', reply_settings: 'following' }), false);
+});
+
 test('ads tools map onto /ads endpoints and never require profile_id', async () => {
   const { buildAdsRequest, isAdsTool } = await import(join(root, 'dist/tools/ads-definitions.js'));
   const ads = TOOL_DEFINITIONS.filter((t) => t.name.startsWith('ads_'));

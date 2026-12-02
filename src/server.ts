@@ -383,7 +383,7 @@ export const TOOL_DEFINITIONS = [
             },
             twitter: {
               type: "object",
-              description: "Twitter/X: format (post|poll), alt_text (string or array matching media order, max 1,000 chars), poll_options (poll: 2-4 strings, max 25 chars each), poll_duration_minutes (poll: integer 5-10080). Supports threads.",
+              description: "Twitter/X: format (post|poll), alt_text (string or array matching media order, max 1,000 chars), poll_options (poll: 2-4 strings, max 25 chars each), poll_duration_minutes (poll: integer 5-10080), reply_settings (post|poll — following|mentionedUsers|subscribers|verified limits who can reply; everyone when omitted; in a thread X applies the first tweet's setting to the whole conversation), quote_tweet_id (tweet ID or URL to quote), reply_to_tweet_id (tweet ID or URL to reply to — X accepts replies to your own tweets and tweets that mention you; can't be combined with reply_settings), made_with_ai (bool, AI-generated media label; ignored on tweets without media), paid_partnership (bool, paid partnership label). Supports threads: quote_tweet_id/reply_to_tweet_id/reply_settings apply to the first tweet, made_with_ai/paid_partnership to every tweet. Videos up to 20 min, 512 MB.",
               additionalProperties: true,
             },
             threads: {
@@ -3663,7 +3663,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
   const server = new Server(
     {
       name: "postproxy-mcp",
-      version: "1.21.0",
+      version: "1.21.1",
     },
     {
       capabilities: {

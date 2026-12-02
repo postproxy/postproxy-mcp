@@ -260,6 +260,11 @@ export interface TwitterParams {
   alt_text?: string | string[];
   poll_options?: string[]; // poll format: 2-4 choices, max 25 chars each
   poll_duration_minutes?: number; // poll format: 5-10080
+  reply_settings?: "following" | "mentionedUsers" | "subscribers" | "verified"; // post + poll; omitted = everyone
+  quote_tweet_id?: string; // Tweet ID or URL; first tweet only in a thread
+  reply_to_tweet_id?: string; // Tweet ID or URL; first tweet only; not with reply_settings
+  made_with_ai?: boolean; // AI-generated media label; ignored without media
+  paid_partnership?: boolean; // Paid partnership label
 }
 
 /**
