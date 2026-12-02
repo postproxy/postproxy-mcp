@@ -1,6 +1,8 @@
 # Postproxy MCP Server
 
-MCP (Model Context Protocol) server for integrating [Postproxy](https://postproxy.dev/) API with Claude Code. This server provides tools for publishing posts, checking statuses, and managing social media profiles through Claude Code.
+MCP (Model Context Protocol) server for integrating [Postproxy](https://postproxy.dev/) API with Claude Code and other MCP clients. This server provides tools for publishing posts, checking statuses, managing social media profiles, comments and direct messages, and running paid ads (Meta, Google, LinkedIn, Pinterest and TikTok Ads).
+
+It runs two ways: as a local stdio server installed from npm (below), or as the hosted remote server at `https://mcp.postproxy.dev/mcp` (see [Remote Server](#remote-server)).
 
 ## Installation
 
@@ -52,6 +54,19 @@ postproxy-mcp-setup
 ```
 
 This will guide you through the setup process step by step and register the server using `claude mcp add` automatically.
+
+### Remote Server
+
+The hosted server speaks streamable HTTP at `https://mcp.postproxy.dev/mcp`, so nothing needs to be installed. Authenticate with OAuth (the server supports dynamic client registration) or pass your API key as `Authorization: Bearer <key>` (the legacy `X-PostProxy-API-Key` header also works):
+
+```bash
+claude mcp add --transport http postproxy https://mcp.postproxy.dev/mcp --header "Authorization: Bearer your-api-key"
+```
+
+Differences from the local server:
+
+- `media` takes URLs only, not local file paths. To attach a local file, use [`upload_create`](#upload_create).
+- Steps that would ask for credentials or one-time codes in chat happen in the Postproxy web app instead: `whatsapp_number_register`, `whatsapp_number_request_verification_code` and `whatsapp_number_verify` are not exposed, and Bluesky and Telegram are connected from the app rather than with `profile_groups_initialize_connection`.
 
 ## Available Tools
 
@@ -261,6 +276,7 @@ Publish a post to specified social media profiles.
 - `draft` (boolean, optional): If true, creates a draft post that won't publish automatically
 - `queue_id` (string, optional): Queue ID to add the post to. The queue will automatically assign a timeslot. Do not use together with `schedule`.
 - `queue_priority` (string, optional): Priority when adding to a queue: `high`, `medium` (default), or `low`
+- `thread` (array, optional): Thread child posts, X/Twitter and Threads only. Each item is `{ body, media? }`; the parent is published first, then each child as a reply in order.
 - `platforms` (object, optional): Platform-specific parameters. Key is platform name (e.g., "instagram", "youtube", "tiktok"), value is object with platform-specific options. See [Platform Parameters Reference](https://postproxy.dev/reference/platform-parameters/) for full documentation.
 
   Example:
@@ -293,6 +309,26 @@ Publish a post to specified social media profiles.
 ```
 
 **Note on draft posts**: If you request a draft post (`draft: true`) but the API returns `draft: false`, a `warning` field will be included in the response indicating that the API may have ignored the draft parameter. This can happen if the API does not support drafts with certain parameters (e.g., media attachments) or under specific conditions. Check the `warning` field in the response for details.
+
+#### `post_update`
+
+Update an existing post. Only drafts and scheduled posts (more than 5 minutes before publish) can be updated. The exception is `comment_dm`: on a published or imported post, send only `platforms.instagram.comment_dm` and/or `platforms.facebook.comment_dm` (`null` turns it off).
+
+**Parameters**:
+- `post_id` (string, required): Post ID to update
+- `content`, `profiles`, `schedule`, `draft`, `media`, `platforms`, `thread`, `queue_id`, `queue_priority` (optional): Same as in `post_publish`. Send only the fields to change; omitted fields are left as they are.
+
+#### `upload_create`
+
+Create a temporary upload URL for a local file when running against the **remote** server, which cannot read local paths. Returns `key`, `upload_url`, `browser_url`, `expires_in` and `instructions`.
+
+1. Call `upload_create`.
+2. POST the file as `multipart/form-data` (field `file`) to `upload_url`; it responds with `{"url": "https://..."}`.
+3. Pass that `url` in `media` of `post_publish` / `post_update`.
+
+The upload host is `tmpfiles.postproxy.dev`, so it must be allowed by the sandbox's network egress rules. If the client cannot reach it, give the user `browser_url` to upload the file in a browser and paste back the resulting URL. With the local stdio server, pass local file paths in `media` directly instead.
+
+**Parameters**: None
 
 #### `post_status`
 
@@ -358,6 +394,7 @@ Delete a post by job ID.
 
 **Parameters**:
 - `post_id` (string, required): Post ID to delete
+- `delete_on_platform` (boolean, optional): If true, also delete the post from every platform it was published to before removing it from Postproxy. Default `false`.
 
 **Returns**:
 ```json
@@ -366,6 +403,18 @@ Delete a post by job ID.
   "deleted": true
 }
 ```
+
+#### `post_delete_on_platform`
+
+Delete a published post from the social platforms **without** removing it from Postproxy. Runs asynchronously. With no scope it deletes from every platform the post was published to.
+
+Supported: Facebook, Threads, X (Twitter), LinkedIn, Pinterest, YouTube. Not supported: Instagram, TikTok.
+
+**Parameters**:
+- `post_id` (string, required): Post ID
+- `post_profile_id` (string, optional): Only this post profile, including its whole thread (parent and children)
+- `profile_id` (string, optional): Only this profile
+- `network` (string, optional): Only this network (e.g. `twitter`, `facebook`, `threads`, `linkedin`, `pinterest`, `youtube`)
 
 #### `post_stats`
 
@@ -1037,6 +1086,17 @@ Google omits keys rather than returning empty values: a listing with no attribut
 
 Google Business location analytics come through the standard `profiles_stats` tool — pass the `location_id` as `placement_id`. Metrics are Search and Maps impressions (desktop and mobile), website clicks, call clicks, direction requests, conversations, bookings, food orders and food-menu clicks. Google Business has no follower count, and Google exposes no per-post analytics for local posts. For the search terms people used to find the location, use `google_business_search_keywords`.
 
+#### Reviews
+
+Reviews live on a location, not on a post, so `comments_*` cannot reach them. They go through the profile-scoped comment tools. Reviews sync from Google twice a day (06:00 and 18:00 UTC); `summary_get` reports how many are `awaiting_reply`.
+
+| Tool | Purpose |
+|------|---------|
+| `profile_comments_list` | List reviews with nested replies (`profile_id`; optional `placement_id` to filter to one location, `page` zero-indexed, `per_page` default 20) |
+| `profile_comments_get` | One review or reply, by Postproxy id or Google's `external_id` (`accounts/.../locations/.../reviews/...`) |
+| `profile_comments_create` | Reply to a review (`parent_id`, `text`). Top-level comments are not allowed. Returns `status: "pending"` until a background job publishes it (`published` / `failed`) |
+| `profile_comments_delete` | Delete your reply. The review itself stays (Google does not let businesses delete reviews) |
+
 ### WhatsApp Business Management
 
 Manage a connected WhatsApp Business Account beyond the inbox: message templates, phone-number status and registration, the public business profile, display name and username, blocked users, groups, and Click-to-WhatsApp conversion reporting. Conversations themselves go through the `dm_*` tools above.
@@ -1099,6 +1159,104 @@ Meta reviews every custom template; a new one is `PENDING` until approved, and o
 #### Conversions
 
 Conversations that start from a Click-to-WhatsApp ad carry a `ctwa_clid` on the chat's `metadata`. Create a dataset once (`whatsapp_dataset_create`), then report outcomes with `whatsapp_conversion_event_send` by `chat_id` or `phone`; a chat with no captured `ctwa_clid` returns `422`.
+
+### Ads
+
+Create, run and report on paid ads on Meta, Google, LinkedIn, Pinterest and TikTok Ads, including campaigns created outside Postproxy. Every `ads_*` tool maps to one endpoint of the Postproxy Ads API, and the local and remote servers expose the same set.
+
+Five rules apply to every tool in this group:
+
+1. **An ads connection is its own profile.** Connect `meta_ads`, `google_ads`, `pinterest_ads` or `tiktok_ads` with `profile_groups_initialize_connection` (or from the Postproxy app), separately from the publishing profiles. `linkedin_ads` is in private testing and connects from the app only.
+2. **Start with `ads_accounts_list`.** Almost every other tool takes an `ad_account_id`, and the ad account decides the network.
+3. **IDs are Postproxy ids**, the `id` field of an ad account, campaign, ad set or ad, never the network's `platform_id`.
+4. **Creating ads spends real money.** `ads_ad_create`, `ads_post_boost` and `ads_*_resume` start delivery once the ad is approved. Confirm budget, targeting and creative with the user first; pass `status: "paused"` to create without delivering, or `validate_only: true` (Meta and Google) to dry-run. Creates are not idempotent, so pass `idempotency_key` before retrying.
+5. **Not every tool works on every network.** A network that lacks a feature answers `501` (for example, Google cannot boost posts, Google and TikTok cannot archive, and keyword tools are Google and Pinterest only).
+
+The hierarchy is campaign → ad set → ad on every network (a Google ad set is an ad group). Budgets are in the ad account's currency in whole units (`10` = 10.00), `daily` by default.
+
+**Accounts**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_accounts_list` | Ad accounts across connected ads profiles (filter `profile_id`, `platform`; `live: true` refetches) |
+| `ads_account_get` | One account: currency, status, billing, balance, spend cap, minimum daily budget |
+| `ads_account_health` | Can this account run ads right now? `ready`, `status` (`ok` / `attention` / `blocked`), `blockers`, per-check results |
+| `ads_account_identities` | TikTok accounts and custom identities an ad can run as (TikTok only) |
+
+**Reading the structure**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_campaigns_list` / `ads_ad_sets_list` / `ads_ads_list` | List objects from the last sync (hourly for accounts with live ads). Filters: `status`, `platform`, `ad_account_id`, `campaign_id`, `ad_set_id`, `post_id`, `has_delivery`, `min_spend`, `source` (`all` / `postproxy`), `from` / `to`, `search`, `sort` (`newest`, `oldest`, `spend_desc`, `spend_asc`) |
+| `ads_tree` | Campaigns with their ad sets and ads nested; the quickest way to see an account's whole structure |
+| `ads_campaign_get` / `ads_ad_set_get` / `ads_ad_get` | One object with its latest synced metrics (`live: true` refetches) |
+
+**Creating**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_post_boost` | Turn a published post into an ad: campaign, ad set and ad in one call. Takes `post_id` (a Postproxy post) or `platform_post_id`; Meta, LinkedIn (Page posts), Pinterest (Pins) and TikTok (Spark Ads) |
+| `ads_ad_create` | An ad from your own creative, with its campaign and ad set. Required fields depend on the network and format (Meta link/media/carousel; Google Search, Performance Max or Display; LinkedIn single image, video, carousel, document, text or message; Pinterest Pin; TikTok video or carousel) |
+| `ads_campaign_create` | An empty campaign to fill later |
+| `ads_ad_set_create` | An ad set in an existing campaign, with no ad in it |
+
+`ads_post_boost` and `ads_ad_create` reuse existing objects with `attach_to`: `{ campaign_id }` adds a new ad set and ad to a campaign, `{ ad_set_id }` adds only the ad. The Free plan creates 2 ads in total.
+
+**Managing**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_campaign_update` / `ads_ad_set_update` / `ads_ad_update` | Change name, status, budget, bids, targeting, schedule or creative (what is accepted varies per network) |
+| `ads_campaign_pause` / `ads_ad_set_pause` / `ads_ad_pause` | Stop delivery and spend. Only that object is switched |
+| `ads_campaign_resume` / `ads_ad_set_resume` / `ads_ad_resume` | Start delivery again (a paused parent still blocks it) |
+| `ads_campaign_archive` / `ads_ad_set_archive` / `ads_ad_archive` | Stop and hide from the network's default views (not on Google or TikTok) |
+| `ads_campaign_delete` / `ads_ad_set_delete` / `ads_ad_delete` | Delete on the network; cannot be undone (Pinterest archives instead). Deleting an ad also removes its ad set and campaign when Postproxy created them and they are left empty |
+| `ads_campaigns_update_statuses` | Pause or activate up to 50 campaigns in one call |
+| `ads_ad_review` | Refetch an ad's review state (`pending`, `approved`, `rejected`, with reasons) |
+| `ads_ad_preview` | Render an ad as it appears in a placement (Meta and Pinterest) |
+
+**Reporting**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_campaign_analytics` / `ads_ad_set_analytics` / `ads_ad_analytics` | Live report for one object over `from` / `to` (default last 30 days): summary, daily rows and optional `breakdowns` |
+| `ads_insights` | One report across many objects: `level` (`account`, `campaign`, `ad_set`, `ad`) with `ids` or a whole `ad_account_id`; one row per object per day |
+
+**Targeting**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_targeting_search` | Look up ids for `targeting`: locations, languages, interests, behaviors, job titles and more (types vary per network) |
+| `ads_targeting_browse` | The full detailed-targeting catalog (Meta only; large) |
+| `ads_dsa_recommendations` | Suggested `dsa_beneficiary` / `dsa_payor`, required for ads shown in the EU (Meta only) |
+| `ads_campaign_targeting_get` / `ads_campaign_targeting_update` | Locations, excluded locations, languages and device bid modifiers of a campaign (Google only) |
+| `ads_campaign_ad_schedule_get` / `ads_campaign_ad_schedule_update` | Hours a campaign runs (Google only; empty means all hours) |
+
+**Keywords (Google Ads and Pinterest)**
+
+| Tool | Purpose |
+|------|---------|
+| `ads_keywords_list` | Keywords of an account, with metrics on Google |
+| `ads_keywords_create` | Add keywords to an ad set; they start matching right away when the ad set is active |
+| `ads_keyword_update` | Pause/activate a keyword or change its max CPC (Google only) |
+| `ads_keyword_delete` | Remove a keyword (Pinterest archives it) |
+| `ads_negative_keywords_list` / `ads_negative_keywords_create` / `ads_negative_keyword_delete` | Negative keywords on a campaign or ad set |
+| `ads_search_terms_list` | What people actually searched before seeing a Google ad (top 1000 by impressions) |
+| `ads_keyword_ideas_generate` | Keyword Planner ideas from seed keywords and/or a URL (Google only; creates nothing) |
+| `ads_keyword_historical_metrics` | Search volume and bid ranges for given keywords (Google only) |
+
+#### Typical flow
+
+```
+1. profile_groups_initialize_connection   → platform: meta_ads (once)
+2. ads_accounts_list                      → pick an ad account id
+3. ads_account_health                     → check ready / blockers (payment method, etc.)
+4. ads_targeting_search                   → location / interest ids for targeting
+5. ads_post_boost                         → post_id, budget, targeting, status: paused
+6. ads_ad_review                          → wait for approval
+7. ads_ad_resume                          → start delivery (spends money)
+8. ads_ad_analytics                       → spend, impressions, clicks over time
+```
 
 ## Example Prompts
 
@@ -1727,6 +1885,42 @@ Block +1 310 555 0099 on number 1055512345 of profile prof_wa
 Report a Purchase of 49.90 USD for chat chat_wa1 on profile prof_wa with event id ord-9921
 ```
 
+### Google Business Reviews
+
+```
+Show Google reviews on profile prof_gb that I haven't replied to yet
+```
+
+```
+Reply to review rev_123 on prof_gb: "Thanks for stopping by, see you next time!"
+```
+
+### Ads
+
+```
+Which ad accounts do I have connected, and are they ready to run ads?
+```
+
+```
+Boost post abc123 on my Meta ad account: $20/day for 7 days, people 25-45 in the US and Canada interested in yoga. Create it paused so I can review it first.
+```
+
+```
+Show the whole structure of my Google Ads account with spend for the last 30 days
+```
+
+```
+Which campaigns spent the most this month? Pause anything with zero clicks.
+```
+
+```
+Generate keyword ideas for https://acme.example and add the 10 best ones to ad group adset_456
+```
+
+```
+Show the search terms that triggered my Google ads last week and add the irrelevant ones as negative keywords
+```
+
 ### View History
 
 ```
@@ -1800,6 +1994,21 @@ npm run build
 
 ```bash
 npm run dev
+```
+
+### Tests
+
+```bash
+npm test
+```
+
+### Remote Server (Cloudflare Worker)
+
+The remote server lives in `worker/` and reuses the tool definitions from `src/server.ts`.
+
+```bash
+npm run dev:worker   # local wrangler dev server
+npm run deploy       # deploy to mcp.postproxy.dev
 ```
 
 ## License
