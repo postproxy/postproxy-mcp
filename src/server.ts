@@ -2084,14 +2084,14 @@ export const TOOL_DEFINITIONS = [
       properties: {
         profile_id: { type: "string", description: "Profile hashid of a Facebook profile" },
         page_id: { type: "string", description: "Page id — a placement id from profiles_placements" },
-        fields: { type: "string", description: "Comma-separated Graph API Page fields. Defaults to id, name, username, link, category, fan_count, followers_count, about, description, general_info, company_overview, mission, products, founded, website, phone, emails, impressum, price_range" },
+        fields: { type: "string", description: "Comma-separated Graph API Page fields. Defaults to id, name, username, link, category, fan_count, followers_count, about, description, general_info, company_overview, mission, products, founded, website, phone, emails, impressum, price_range, hours, is_always_open, temporary_status" },
       },
       required: ["profile_id", "page_id"],
     },
   },
   {
     name: "facebook_page_update",
-    description: "Update a Facebook Page's profile fields. Send only the fields to change (at least one); omitted fields are left as-is. Returns the updated Page in the same shape as facebook_page_get. Requires a Page role that allows editing Page info, otherwise 403.",
+    description: "Update a Facebook Page's profile fields. Send only the fields to change (at least one); omitted fields are left as-is. Returns the updated Page in the same shape as facebook_page_get. Requires a Page role that allows editing Page info, otherwise 403. Facebook accepts hours only on Pages with a local business category and an address (else 422).",
     annotations: {
       title: "Update Facebook Page",
       readOnlyHint: false,
@@ -2116,6 +2116,17 @@ export const TOOL_DEFINITIONS = [
         emails: { type: "array", items: { type: "string" }, description: "Contact email addresses" },
         impressum: { type: "string", description: "Legal notice (Impressum)" },
         price_range: { type: "string", enum: ["$", "$$", "$$$", "$$$$", "Unspecified"], description: "Price range" },
+        hours: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "Business hours keyed {day}_{1|2}_{open|close} (day = mon..sun), values HH:MM, e.g. { mon_1_open: \"09:00\", mon_1_close: \"17:00\" }. Two ranges per day; every open needs its close; use 00:00-24:00 for a full day. Omitted days show as closed.",
+        },
+        is_always_open: { type: "boolean", description: "true if the business is open 24/7 (use instead of hours)" },
+        temporary_status: {
+          type: "string",
+          enum: ["operating_as_usual", "temporarily_closed", "differently_open", "no_data"],
+          description: "Temporary operating status",
+        },
       },
       required: ["profile_id", "page_id"],
     },
@@ -3667,7 +3678,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
   const server = new Server(
     {
       name: "postproxy-mcp",
-      version: "1.21.2",
+      version: "1.21.3",
     },
     {
       capabilities: {

@@ -26,6 +26,9 @@ const PAGE_UPDATE_FIELDS = [
   "emails",
   "impressum",
   "price_range",
+  "hours",
+  "is_always_open",
+  "temporary_status",
 ];
 
 function requireArgs(args: Record<string, unknown>, keys: string[]) {

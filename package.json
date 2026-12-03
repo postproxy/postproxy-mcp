@@ -1,6 +1,6 @@
 {
   "name": "postproxy-mcp",
-  "version": "1.21.2",
+  "version": "1.21.3",
   "description": "MCP server for Postproxy API integration with Claude Code",
   "type": "module",
   "main": "./dist/index.js",

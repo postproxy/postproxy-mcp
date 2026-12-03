@@ -12,7 +12,7 @@ import { TOOL_DEFINITIONS } from "../src/server.js";
 import { hasStoryFormat, validateDmInteractive } from "../src/utils/validation.js";
 import { buildAdsRequest } from "../src/tools/ads-definitions.js";
 
-const PACKAGE_VERSION = "1.21.2";
+const PACKAGE_VERSION = "1.21.3";
 
 // The remote server never asks the user for credentials or one-time codes in
 // chat (OpenAI plugin review treats that as collecting access secrets). Those
@@ -1331,6 +1331,7 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
   private static readonly FACEBOOK_PAGE_UPDATE_FIELDS = [
     "about", "description", "general_info", "company_overview", "mission", "products",
     "founded", "website", "phone", "emails", "impressum", "price_range",
+    "hours", "is_always_open", "temporary_status",
   ];
 
   private async facebookPageGet(args: any, action: string, required: string[] = []): Promise<string> {
