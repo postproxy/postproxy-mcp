@@ -114,6 +114,7 @@ export async function handleProfileGroupsInitializeConnection(
     identifier?: string;
     app_password?: string;
     bot_token?: string;
+    api_key?: string;
     onboarding?: "api" | "business_app" | "instagram" | "facebook";
     business?: { name?: string; email?: string; website?: string; country?: string };
   }
@@ -134,6 +135,12 @@ export async function handleProfileGroupsInitializeConnection(
   }
   if (args.platform === "telegram" && !args.bot_token) {
     throw createError(ErrorCodes.VALIDATION_ERROR, "bot_token is required for telegram");
+  }
+  if (args.platform === "chatgpt_ads" && !args.api_key) {
+    throw createError(
+      ErrorCodes.VALIDATION_ERROR,
+      "api_key is required for chatgpt_ads (an Ads API key from ChatGPT Ads Manager > Settings)"
+    );
   }
   if (args.onboarding) {
     const modes = ONBOARDING_MODES[args.platform];
@@ -169,6 +176,7 @@ export async function handleProfileGroupsInitializeConnection(
   if (args.identifier) body.identifier = args.identifier;
   if (args.app_password) body.app_password = args.app_password;
   if (args.bot_token) body.bot_token = args.bot_token;
+  if (args.api_key) body.api_key = args.api_key;
   if (args.onboarding) body.onboarding = args.onboarding;
   if (args.business) body.business = args.business;
 

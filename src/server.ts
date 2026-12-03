@@ -219,7 +219,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "profile_groups_initialize_connection",
-    description: "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). For bluesky, pass identifier + app_password. For telegram, pass bot_token. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. For whatsapp, business pre-fills the business details of Meta's signup. An ads connection is its own profile: pass platform meta_ads, google_ads, pinterest_ads or tiktok_ads to connect one for the ads_* tools (linkedin_ads is in private testing and answers 403; connect it from the Postproxy app). The returned URL should be opened by the user to complete the connection.",
+    description: "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). For bluesky, pass identifier + app_password. For telegram, pass bot_token. For chatgpt_ads, pass api_key (no URL is returned: the profile is connected right away). For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. For whatsapp, business pre-fills the business details of Meta's signup. An ads connection is its own profile: pass platform meta_ads, google_ads, pinterest_ads, tiktok_ads, twitter_ads (X Ads) or chatgpt_ads to connect one for the ads_* tools (linkedin_ads is in private testing and answers 403; connect it from the Postproxy app). The returned URL should be opened by the user to complete the connection.",
     annotations: {
       title: "Initialize Profile Connection",
       readOnlyHint: false,
@@ -236,7 +236,7 @@ export const TOOL_DEFINITIONS = [
         },
         platform: {
           type: "string",
-          description: "Platform to connect (e.g. 'instagram', 'linkedin', 'bluesky', 'telegram'), or an ads platform: 'meta_ads', 'google_ads', 'pinterest_ads', 'tiktok_ads'",
+          description: "Platform to connect (e.g. 'instagram', 'linkedin', 'bluesky', 'telegram'), or an ads platform: 'meta_ads', 'google_ads', 'pinterest_ads', 'tiktok_ads', 'twitter_ads', 'chatgpt_ads'",
         },
         identifier: {
           type: "string",
@@ -249,6 +249,10 @@ export const TOOL_DEFINITIONS = [
         bot_token: {
           type: "string",
           description: "Telegram bot token from @BotFather. Required for telegram.",
+        },
+        api_key: {
+          type: "string",
+          description: "ChatGPT Ads API key, created in ChatGPT Ads Manager under Settings (not a platform.openai.com key). Required for chatgpt_ads.",
         },
         onboarding: {
           type: "string",
@@ -3663,7 +3667,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
   const server = new Server(
     {
       name: "postproxy-mcp",
-      version: "1.21.1",
+      version: "1.21.2",
     },
     {
       capabilities: {

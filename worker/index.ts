@@ -12,7 +12,7 @@ import { TOOL_DEFINITIONS } from "../src/server.js";
 import { hasStoryFormat, validateDmInteractive } from "../src/utils/validation.js";
 import { buildAdsRequest } from "../src/tools/ads-definitions.js";
 
-const PACKAGE_VERSION = "1.21.1";
+const PACKAGE_VERSION = "1.21.2";
 
 // The remote server never asks the user for credentials or one-time codes in
 // chat (OpenAI plugin review treats that as collecting access secrets). Those
@@ -23,7 +23,12 @@ const REMOTE_HIDDEN_TOOLS = new Set([
   "whatsapp_number_request_verification_code",
   "whatsapp_number_verify",
 ]);
-const CREDENTIAL_CONNECT_PLATFORMS = new Set(["bluesky", "telegram"]);
+// Platforms connected with a credential that must not pass through chat.
+const CREDENTIAL_CONNECT_PLATFORMS: Record<string, { name: string; credential: string }> = {
+  bluesky: { name: "Bluesky", credential: "a handle and app password" },
+  telegram: { name: "Telegram", credential: "a bot token" },
+  chatgpt_ads: { name: "ChatGPT Ads", credential: "an Ads API key" },
+};
 // Platforms whose connect flow takes an `onboarding` mode, and the modes each accepts.
 const ONBOARDING_MODES: Record<string, string[]> = {
   whatsapp: ["api", "business_app"],
@@ -32,11 +37,11 @@ const ONBOARDING_MODES: Record<string, string[]> = {
 
 const REMOTE_TOOL_DEFINITIONS = TOOL_DEFINITIONS.filter((t) => !REMOTE_HIDDEN_TOOLS.has(t.name)).map((t) => {
   if (t.name !== "profile_groups_initialize_connection") return t;
-  const { identifier, app_password, bot_token, ...properties } = t.inputSchema.properties as Record<string, unknown>;
+  const { identifier, app_password, bot_token, api_key, ...properties } = t.inputSchema.properties as Record<string, unknown>;
   return {
     ...t,
     description:
-      "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). The returned URL should be opened by the user to complete the connection. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. For whatsapp, business pre-fills the business details of Meta's signup. An ads connection is its own profile: pass platform meta_ads, google_ads, pinterest_ads or tiktok_ads to connect one for the ads_* tools (linkedin_ads is in private testing and answers 403; connect it from the Postproxy app). Bluesky and Telegram need credentials, so they are connected in the Postproxy web app rather than here.",
+      "Generate a URL to connect a new social media profile to a profile group (initiates the OAuth/connect flow). The returned URL should be opened by the user to complete the connection. For whatsapp, optionally pass onboarding ('api' or 'business_app'); when omitted the connect page asks the user where their number lives. For instagram, optionally pass onboarding 'facebook' to connect through Facebook Login (an Instagram professional account linked to a Facebook Page the user manages) instead of the default Instagram Login. For whatsapp, business pre-fills the business details of Meta's signup. An ads connection is its own profile: pass platform meta_ads, google_ads, pinterest_ads, tiktok_ads or twitter_ads (X Ads) to connect one for the ads_* tools (linkedin_ads is in private testing and answers 403; connect it from the Postproxy app). Bluesky, Telegram and ChatGPT Ads need credentials, so they are connected in the Postproxy web app rather than here.",
     inputSchema: { ...t.inputSchema, properties },
   };
 });
@@ -313,12 +318,14 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
       }
     }
     if (business && platform !== "whatsapp") throw new Error("business is only supported for whatsapp");
-    if (CREDENTIAL_CONNECT_PLATFORMS.has(platform)) {
+    const credentialPlatform = Object.hasOwn(CREDENTIAL_CONNECT_PLATFORMS, platform) ? CREDENTIAL_CONNECT_PLATFORMS[platform] : undefined;
+    if (credentialPlatform) {
+      const { name, credential } = credentialPlatform;
       return JSON.stringify(
         {
           success: false,
           url: this.appUrl,
-          message: `${platform === "bluesky" ? "Bluesky" : "Telegram"} is connected with ${platform === "bluesky" ? "a handle and app password" : "a bot token"}, which can't be entered in chat. Open ${this.appUrl}, choose the profile group, and connect ${platform === "bluesky" ? "Bluesky" : "Telegram"} there.`,
+          message: `${name} is connected with ${credential}, which can't be entered in chat. Open ${this.appUrl}, choose the profile group, and connect ${name} there.`,
         },
         null,
         2

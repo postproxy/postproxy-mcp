@@ -1,6 +1,6 @@
 # Postproxy MCP Server
 
-MCP (Model Context Protocol) server for integrating [Postproxy](https://postproxy.dev/) API with Claude Code and other MCP clients. This server provides tools for publishing posts, checking statuses, managing social media profiles, comments and direct messages, and running paid ads (Meta, Google, LinkedIn, Pinterest and TikTok Ads).
+MCP (Model Context Protocol) server for integrating [Postproxy](https://postproxy.dev/) API with Claude Code and other MCP clients. This server provides tools for publishing posts, checking statuses, managing social media profiles, comments and direct messages, and running paid ads (Meta, Google, LinkedIn, Pinterest, TikTok, ChatGPT and X Ads).
 
 It runs two ways: as a local stdio server installed from npm (below), or as the hosted remote server at `https://mcp.postproxy.dev/mcp` (see [Remote Server](#remote-server)).
 
@@ -164,10 +164,10 @@ Generate a connect URL for a new profile in a profile group. The user opens the 
 
 **Parameters**:
 - `profile_group_id` (string, required): Profile group ID
-- `platform` (string, required): Platform to connect (e.g. `instagram`, `linkedin`, `whatsapp`). An ads connection is its own profile: `meta_ads`, `google_ads`, `pinterest_ads` or `tiktok_ads` (`linkedin_ads` is in private testing and connects from the Postproxy app only).
+- `platform` (string, required): Platform to connect (e.g. `instagram`, `linkedin`, `whatsapp`). An ads connection is its own profile: `meta_ads`, `google_ads`, `pinterest_ads`, `tiktok_ads`, `twitter_ads` (X Ads) or `chatgpt_ads` (`linkedin_ads` is in private testing and connects from the Postproxy app only).
 - `onboarding` (string, optional): Instagram and WhatsApp only. **Instagram:** `instagram` (default) uses Instagram Login; `facebook` uses Facebook Login, for an Instagram professional account linked to a Facebook Page you manage. The profile is `platform: "instagram"` either way, and reconnecting with the other method updates the existing profile in place. **WhatsApp:** `api` or `business_app` (see [WhatsApp Business Management](#whatsapp-business-management)).
 - `business` (object, optional): WhatsApp only. Pre-fills Meta's "Business profile" signup step when the user creates a new business portfolio: `name`, `email`, `website` (full `http(s)` URL — a public Instagram, Facebook or Google Business page works for a business without its own site), `country` (ISO 3166-1 alpha-2). All optional; invalid values return `422`. Each call replaces the stored values; leaving it out clears them.
-- `identifier` + `app_password` (Bluesky) / `bot_token` (Telegram): credentials, local server only
+- `identifier` + `app_password` (Bluesky) / `bot_token` (Telegram) / `api_key` (ChatGPT Ads: an Ads API key from ChatGPT Ads Manager > Settings; connects immediately, no URL): credentials, local server only
 
 #### `profiles_list`
 
@@ -1162,17 +1162,17 @@ Conversations that start from a Click-to-WhatsApp ad carry a `ctwa_clid` on the 
 
 ### Ads
 
-Create, run and report on paid ads on Meta, Google, LinkedIn, Pinterest and TikTok Ads, including campaigns created outside Postproxy. Every `ads_*` tool maps to one endpoint of the Postproxy Ads API, and the local and remote servers expose the same set.
+Create, run and report on paid ads on Meta, Google, LinkedIn, Pinterest, TikTok, ChatGPT and X Ads, including campaigns created outside Postproxy. Every `ads_*` tool maps to one endpoint of the Postproxy Ads API, and the local and remote servers expose the same set.
 
 Five rules apply to every tool in this group:
 
-1. **An ads connection is its own profile.** Connect `meta_ads`, `google_ads`, `pinterest_ads` or `tiktok_ads` with `profile_groups_initialize_connection` (or from the Postproxy app), separately from the publishing profiles. `linkedin_ads` is in private testing and connects from the app only.
+1. **An ads connection is its own profile.** Connect `meta_ads`, `google_ads`, `pinterest_ads`, `tiktok_ads`, `twitter_ads` or `chatgpt_ads` with `profile_groups_initialize_connection` (or from the Postproxy app), separately from the publishing profiles. `chatgpt_ads` connects with an Ads API key (local server only; on the remote server connect it in the app). `linkedin_ads` is in private testing and connects from the app only.
 2. **Start with `ads_accounts_list`.** Almost every other tool takes an `ad_account_id`, and the ad account decides the network.
 3. **IDs are Postproxy ids**, the `id` field of an ad account, campaign, ad set or ad, never the network's `platform_id`.
 4. **Creating ads spends real money.** `ads_ad_create`, `ads_post_boost` and `ads_*_resume` start delivery once the ad is approved. Confirm budget, targeting and creative with the user first; pass `status: "paused"` to create without delivering, or `validate_only: true` (Meta and Google) to dry-run. Creates are not idempotent, so pass `idempotency_key` before retrying.
-5. **Not every tool works on every network.** A network that lacks a feature answers `501` (for example, Google cannot boost posts, Google and TikTok cannot archive, and keyword tools are Google and Pinterest only).
+5. **Not every tool works on every network.** A network that lacks a feature answers `501` (for example, Google and ChatGPT cannot boost posts, Google, TikTok and X cannot archive, an X ad cannot be edited or paused on its own, and keyword tools are Google and Pinterest only).
 
-The hierarchy is campaign → ad set → ad on every network (a Google ad set is an ad group). Budgets are in the ad account's currency in whole units (`10` = 10.00), `daily` by default.
+The hierarchy is campaign → ad set → ad on every network (a Google or ChatGPT ad set is an ad group; an X ad set is a line item and an ad a promoted post). ChatGPT keeps budget, schedule and targeting on the campaign; X keeps goal, budget and targeting on the ad set and takes daily budgets only. Budgets are in the ad account's currency in whole units (`10` = 10.00), `daily` by default.
 
 **Accounts**
 
@@ -1195,8 +1195,8 @@ The hierarchy is campaign → ad set → ad on every network (a Google ad set is
 
 | Tool | Purpose |
 |------|---------|
-| `ads_post_boost` | Turn a published post into an ad: campaign, ad set and ad in one call. Takes `post_id` (a Postproxy post) or `platform_post_id`; Meta, LinkedIn (Page posts), Pinterest (Pins) and TikTok (Spark Ads) |
-| `ads_ad_create` | An ad from your own creative, with its campaign and ad set. Required fields depend on the network and format (Meta link/media/carousel; Google Search, Performance Max or Display; LinkedIn single image, video, carousel, document, text or message; Pinterest Pin; TikTok video or carousel) |
+| `ads_post_boost` | Turn a published post into an ad: campaign, ad set and ad in one call. Takes `post_id` (a Postproxy post) or `platform_post_id`; Meta, LinkedIn (Page posts), Pinterest (Pins), TikTok (Spark Ads) and X (promoted posts) |
+| `ads_ad_create` | An ad from your own creative, with its campaign and ad set. Required fields depend on the network and format (Meta link/media/carousel; Google Search, Performance Max or Display; LinkedIn single image, video, carousel, document, text or message; Pinterest Pin; TikTok video or carousel; ChatGPT chat card; X promoted-only post) |
 | `ads_campaign_create` | An empty campaign to fill later |
 | `ads_ad_set_create` | An ad set in an existing campaign, with no ad in it |
 
@@ -1209,8 +1209,8 @@ The hierarchy is campaign → ad set → ad on every network (a Google ad set is
 | `ads_campaign_update` / `ads_ad_set_update` / `ads_ad_update` | Change name, status, budget, bids, targeting, schedule or creative (what is accepted varies per network) |
 | `ads_campaign_pause` / `ads_ad_set_pause` / `ads_ad_pause` | Stop delivery and spend. Only that object is switched |
 | `ads_campaign_resume` / `ads_ad_set_resume` / `ads_ad_resume` | Start delivery again (a paused parent still blocks it) |
-| `ads_campaign_archive` / `ads_ad_set_archive` / `ads_ad_archive` | Stop and hide from the network's default views (not on Google or TikTok) |
-| `ads_campaign_delete` / `ads_ad_set_delete` / `ads_ad_delete` | Delete on the network; cannot be undone (Pinterest archives instead). Deleting an ad also removes its ad set and campaign when Postproxy created them and they are left empty |
+| `ads_campaign_archive` / `ads_ad_set_archive` / `ads_ad_archive` | Stop and hide from the network's default views (not on Google, TikTok or X) |
+| `ads_campaign_delete` / `ads_ad_set_delete` / `ads_ad_delete` | Delete on the network; cannot be undone (Pinterest and ChatGPT archive instead). Deleting an ad also removes its ad set and campaign when Postproxy created them and they are left empty |
 | `ads_campaigns_update_statuses` | Pause or activate up to 50 campaigns in one call |
 | `ads_ad_review` | Refetch an ad's review state (`pending`, `approved`, `rejected`, with reasons) |
 | `ads_ad_preview` | Render an ad as it appears in a placement (Meta and Pinterest) |

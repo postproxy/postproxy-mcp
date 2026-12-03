@@ -67,6 +67,20 @@ test('initialize_connection offers instagram facebook-login onboarding', () => {
   assert.deepEqual(connect.inputSchema.properties.onboarding.enum, ['api', 'business_app', 'instagram', 'facebook']);
 });
 
+test('ChatGPT Ads and X Ads are offered as ad networks', () => {
+  const connect = TOOL_DEFINITIONS.find((t) => t.name === 'profile_groups_initialize_connection');
+  assert.ok(connect.inputSchema.properties.api_key, 'local connect takes api_key for chatgpt_ads');
+  for (const name of ['ads_accounts_list', 'ads_campaigns_list', 'ads_ads_list']) {
+    const tool = TOOL_DEFINITIONS.find((t) => t.name === name);
+    for (const platform of ['chatgpt_ads', 'twitter_ads']) {
+      assert.ok(tool.inputSchema.properties.platform.enum.includes(platform), `${name} filters by ${platform}`);
+    }
+  }
+  const preview = TOOL_DEFINITIONS.find((t) => t.name === 'ads_ad_preview');
+  assert.ok(preview.inputSchema.properties.formats.items.enum.includes('CHAT_CARD'));
+  assert.ok(preview.inputSchema.properties.formats.items.enum.includes('TWEET'));
+});
+
 test('read-only tools are neither destructive nor open-world', () => {
   // Keyword Planner lookups query Google's public market data from arbitrary seed
   // keywords or a URL, not the user's own account: the plugin portal scan wants

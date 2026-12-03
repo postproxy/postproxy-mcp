@@ -76,7 +76,7 @@ test('tools/list never asks for credentials or one-time codes', async () => {
   }
   const connect = tools.find((t) => t.name === 'profile_groups_initialize_connection');
   assert.deepEqual(Object.keys(connect.inputSchema.properties).sort(), ['business', 'onboarding', 'platform', 'profile_group_id']);
-  assert.doesNotMatch(JSON.stringify(tools), /app_password|bot_token/);
+  assert.doesNotMatch(JSON.stringify(tools), /app_password|bot_token|api_key/);
 });
 
 test('hidden tools cannot be called remotely', async () => {
@@ -89,8 +89,8 @@ test('hidden tools cannot be called remotely', async () => {
   assert.match(JSON.stringify(body), /Unknown tool/);
 });
 
-test('bluesky and telegram connections point to the web app without calling the API', async () => {
-  for (const platform of ['bluesky', 'telegram']) {
+test('credential connections point to the web app without calling the API', async () => {
+  for (const platform of ['bluesky', 'telegram', 'chatgpt_ads']) {
     const res = await rpc(
       'tools/call',
       { name: 'profile_groups_initialize_connection', arguments: { profile_group_id: 'g', platform, app_password: 'x', bot_token: 'y' } },
