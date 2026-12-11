@@ -10,6 +10,7 @@ import type { PostProxyClient } from "../api/client.js";
 import { getApiKey } from "../auth/credentials.js";
 import { createError, ErrorCodes } from "../utils/errors.js";
 import { logError, logToolCall } from "../utils/logger.js";
+import { profileNetworkTool } from "./profile-network.js";
 
 export async function handleInstagramAvailableAudio(
   client: PostProxyClient,
@@ -102,3 +103,27 @@ export async function handleInstagramCollaborationInviteRespond(
     throw createError(ErrorCodes.API_ERROR, `${tool} failed: ${(error as Error).message}`);
   }
 }
+
+// Read live from Instagram on each request. Tagged media needs Facebook Login;
+// demographics, online followers and account insights work with either login.
+export const handleInstagramTaggedMediaList = profileNetworkTool(
+  "instagram_tagged_media_list",
+  "instagram",
+  "tagged_media"
+);
+export const handleInstagramAudienceDemographics = profileNetworkTool(
+  "instagram_audience_demographics",
+  "instagram",
+  "audience_demographics",
+  { required: ["breakdown"] }
+);
+export const handleInstagramOnlineFollowers = profileNetworkTool(
+  "instagram_online_followers",
+  "instagram",
+  "online_followers"
+);
+export const handleInstagramAccountInsights = profileNetworkTool(
+  "instagram_account_insights",
+  "instagram",
+  "account_insights"
+);

@@ -182,6 +182,8 @@ export interface YouTubeParams {
   category_id?: string; // YouTube video category ID (defaults to "22" / People & Blogs)
   contains_synthetic_media?: boolean; // Disclose if the video contains altered or synthetic (AI-generated) content
   playlist_id?: string; // Add the video to this playlist (from youtube_playlists_list)
+  first_comment?: string; // Posted once YouTube finishes processing the video (max 10,000 chars)
+  notify_subscribers?: boolean; // false uploads without notifying subscribers (default true)
 }
 
 /**
@@ -194,6 +196,7 @@ export interface TikTokParams {
   auto_add_music?: boolean; // Enable automatic music (image format)
   made_with_ai?: boolean; // Mark content as AI-generated (video format)
   disable_comment?: boolean; // Disable comments
+  first_comment?: string; // TikTok Business profiles only (max 150 chars); posted once the post is public
   disable_duet?: boolean; // Disable duets (video format)
   disable_stitch?: boolean; // Disable stitches (video format)
   brand_content_toggle?: boolean; // Mark as paid partnership promoting a third-party business
@@ -217,7 +220,9 @@ export interface FacebookParams {
   page_id?: string; // Page ID when you have multiple pages
   link?: string; // Link post with preview card; text-only, can't combine with media
   alt_text?: string | string[];
-  made_with_ai?: boolean; // Photo posts only
+  cover_url?: string; // Cover image for feed videos and reels (URL or local file path), up to 10 MB
+  made_with_ai?: boolean; // Photo posts and reels
+  upload_as_draft?: boolean; // Save as an unpublished draft in the Page's Publishing Tools (posts, reels)
   countries?: string | string[]; // ISO 3166-1 alpha-2 country restriction
   location_id?: string | number; // Numeric id of a Facebook Page with an address (text/link/photo posts, reels; ignored on video feed posts; not stories)
   collaborators?: string | string[]; // Reels: Facebook Page IDs to invite as collaborators
@@ -232,6 +237,7 @@ export interface LinkedInParams {
   organization_id?: string; // Post on behalf of an organization/company page
   reshare_urn?: string; // Reshare an existing LinkedIn post
   alt_text?: string | string[];
+  cover_url?: string; // Cover image for video posts (URL or local file path)
   countries?: string | string[]; // Org pages only; ISO 3166-1 alpha-2, up to 25
   poll_question?: string; // poll format: 1-140 chars
   poll_options?: string[]; // poll format: 2-4 choices, max 30 chars each
@@ -273,6 +279,7 @@ export interface TwitterParams {
 export interface ThreadsParams {
   alt_text?: string | string[];
   topic_tag?: string; // One tag, no leading #, max 50 chars, no periods or ampersands
+  first_comment?: string; // Published as a reply right after publishing (max 500 chars)
 }
 
 /**

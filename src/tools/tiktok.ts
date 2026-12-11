@@ -10,6 +10,7 @@ import type { PostProxyClient } from "../api/client.js";
 import { getApiKey } from "../auth/credentials.js";
 import { createError, ErrorCodes } from "../utils/errors.js";
 import { logError, logToolCall } from "../utils/logger.js";
+import { profileNetworkTool } from "./profile-network.js";
 
 export async function handleTiktokTrendingMusic(
   client: PostProxyClient,
@@ -65,3 +66,12 @@ export async function handleTiktokCreatorInfo(client: PostProxyClient, args: { p
     );
   }
 }
+
+// TikTok Business login only; read live from TikTok on each request.
+export const handleTiktokAudienceDemographics = profileNetworkTool(
+  "tiktok_audience_demographics",
+  "tiktok",
+  "audience_demographics",
+  { required: ["breakdown"] }
+);
+export const handleTiktokOnlineFollowers = profileNetworkTool("tiktok_online_followers", "tiktok", "online_followers");

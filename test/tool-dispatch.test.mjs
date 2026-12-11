@@ -52,7 +52,7 @@ test('every tool declares a description, annotations and an input schema', () =>
 
 test('google business tools all take profile_id and location_id', () => {
   const gb = TOOL_DEFINITIONS.filter((t) => t.name.startsWith('google_business_'));
-  assert.equal(gb.length, 20);
+  assert.equal(gb.length, 25);
   for (const tool of gb) {
     assert.ok(tool.inputSchema.required.includes('profile_id'), `${tool.name} must require profile_id`);
     assert.ok(tool.inputSchema.required.includes('location_id'), `${tool.name} must require location_id`);
@@ -166,7 +166,7 @@ test('twitter reply/quote/label params pass local validation', async () => {
 test('ads tools map onto /ads endpoints and never require profile_id', async () => {
   const { buildAdsRequest, isAdsTool } = await import(join(root, 'dist/tools/ads-definitions.js'));
   const ads = TOOL_DEFINITIONS.filter((t) => t.name.startsWith('ads_'));
-  assert.equal(ads.length, 54);
+  assert.equal(ads.length, 59);
   for (const tool of ads) {
     assert.ok(isAdsTool(tool.name), `${tool.name} has no route`);
     assert.ok(!tool.inputSchema.required.includes('profile_id'), `${tool.name} must not require profile_id`);
@@ -211,5 +211,80 @@ test('ads requests split arguments into path, query, body and headers', async ()
     { ad_account_id: 'a', post_id: 'p', attach_to: { ad_set_id: 's' } }
   );
   assert.deepEqual(buildAdsRequest('ads_campaign_ad_schedule_update', { campaign_id: 'c', schedule: [] }).body, { schedule: [] });
+  assert.equal(
+    buildAdsRequest('ads_account_activity', { ad_account_id: 'Yq7HnB', from: '2026-12-01', limit: 50 }).path,
+    '/ads/ad_accounts/Yq7HnB/activity?from=2026-12-01&limit=50'
+  );
+  assert.equal(
+    buildAdsRequest('ads_account_advertisable_applications', { ad_account_id: 'Yq7HnB' }).path,
+    '/ads/ad_accounts/Yq7HnB/advertisable_applications'
+  );
+  assert.deepEqual(buildAdsRequest('ads_account_assign_to_group', { ad_account_id: 'Yq7HnB', target_profile_group_id: 'g2' }), {
+    method: 'PATCH', path: '/ads/ad_accounts/Yq7HnB/assign_ad_account_to_group', body: { target_profile_group_id: 'g2' },
+  });
+  assert.equal(buildAdsRequest('ads_alerts', { platform: 'meta_ads' }).path, '/ads/alerts?platform=meta_ads');
+  assert.deepEqual(buildAdsRequest('ads_ad_import', { ad_account_id: 'Yq7HnB', platform_id: '120210000000000009' }), {
+    method: 'POST', path: '/ads/import_ad_from_platform', body: { ad_account_id: 'Yq7HnB', platform_id: '120210000000000009' },
+  });
+  assert.throws(() => buildAdsRequest('ads_account_assign_to_group', { ad_account_id: 'a' }), /target_profile_group_id is required/);
   assert.throws(() => buildAdsRequest('ads_campaign_get', {}), /campaign_id is required/);
+});
+
+test('app promotion goal is offered on creates but not on boosts', () => {
+  const goal = (name) => TOOL_DEFINITIONS.find((t) => t.name === name).inputSchema.properties.goal.enum;
+  for (const name of ['ads_ad_create', 'ads_campaign_create', 'ads_ad_set_create']) {
+    assert.ok(goal(name).includes('app_promotion'), `${name} takes app_promotion`);
+    assert.ok(TOOL_DEFINITIONS.find((t) => t.name === name).inputSchema.properties.app, `${name} takes app`);
+  }
+  assert.ok(!goal('ads_post_boost').includes('app_promotion'));
+});
+
+test('first comment, cover and draft params pass local validation', async () => {
+  const { PostPublishSchema } = await import(join(root, 'dist/utils/validation.js'));
+  const ok = (platforms) => PostPublishSchema.safeParse({ content: 'x', profiles: ['p'], platforms }).success;
+  assert.ok(ok({ facebook: { format: 'reel', cover_url: 'https://example.com/c.jpg', upload_as_draft: true, made_with_ai: true } }));
+  assert.ok(ok({ linkedin: { cover_url: './cover.png' } }));
+  assert.ok(ok({ youtube: { first_comment: 'hi', notify_subscribers: false } }));
+  assert.ok(ok({ tiktok: { first_comment: 'hi' } }));
+  assert.ok(ok({ threads: { first_comment: 'hi' } }));
+  assert.equal(ok({ tiktok: { first_comment: 'x'.repeat(151) } }), false);
+  assert.equal(ok({ threads: { first_comment: 'x'.repeat(501) } }), false);
+  assert.equal(ok({ facebook: { upload_as_draft: 'yes' } }), false);
+  assert.equal(ok({ facebook: { cover_url: 'not a url' } }), false);
+});
+
+test('audience tools send their arguments as a query string', async () => {
+  const { PostProxyClient } = await import(join(root, 'dist/api/client.js'));
+  const { handleInstagramAccountInsights } = await import(join(root, 'dist/tools/instagram.js'));
+  const { handleLinkedinAudienceDemographics } = await import(join(root, 'dist/tools/linkedin.js'));
+  const { handleGoogleBusinessVerificationRequest } = await import(join(root, 'dist/tools/google-business.js'));
+
+  process.env.POSTPROXY_API_KEY = 'test-key';
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method, body: init?.body });
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const client = new PostProxyClient('test-key', 'https://api.example.test/api');
+    await handleInstagramAccountInsights(client, { profile_id: 'p1', from: '2026-11-01', metrics: ['reach', 'views'] });
+    await handleLinkedinAudienceDemographics(client, { profile_id: 'p1', organization_id: '42', breakdown: 'seniority' });
+    await handleGoogleBusinessVerificationRequest(client, {
+      profile_id: 'p1', location_id: 'accounts/1/locations/2', method: 'SMS', phone_number: '+1 555',
+    });
+    await assert.rejects(
+      handleLinkedinAudienceDemographics(client, { profile_id: 'p1', breakdown: 'seniority' }),
+      /organization_id is required/
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].url, /\/profiles\/p1\/instagram\/account_insights\?from=2026-11-01&metrics=reach%2Cviews$/);
+  assert.match(calls[1].url, /\/profiles\/p1\/linkedin\/audience_demographics\?organization_id=42&breakdown=seniority$/);
+  assert.match(calls[2].url, /\/profiles\/p1\/google_business\/request_verification$/);
+  assert.equal(calls[2].method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2].body), { location_id: 'accounts/1/locations/2', method: 'SMS', phone_number: '+1 555' });
 });

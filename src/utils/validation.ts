@@ -152,6 +152,10 @@ export const YouTubeParamsSchema = z.object({
   category_id: z.string().optional(),
   contains_synthetic_media: z.boolean().optional(),
   playlist_id: z.string().optional(),
+  first_comment: z.string().max(10000, {
+    message: "YouTube first_comment must be at most 10,000 characters",
+  }).optional(),
+  notify_subscribers: z.boolean().optional(),
 }).passthrough();
 
 // TikTok parameters validation
@@ -173,6 +177,9 @@ export const TikTokParamsSchema = z.object({
   auto_add_music: z.boolean().optional(),
   made_with_ai: z.boolean().optional(),
   disable_comment: z.boolean().optional(),
+  first_comment: z.string().max(150, {
+    message: "TikTok first_comment must be at most 150 characters",
+  }).optional(),
   disable_duet: z.boolean().optional(),
   disable_stitch: z.boolean().optional(),
   brand_content_toggle: z.boolean().optional(),
@@ -200,7 +207,9 @@ export const FacebookParamsSchema = z.object({
   page_id: z.string().optional(),
   link: z.string().optional(),
   alt_text: AltTextSchema.optional(),
+  cover_url: CoverSourceSchema.optional(),
   made_with_ai: z.boolean().optional(),
+  upload_as_draft: z.boolean().optional(),
   countries: CountriesSchema.optional(),
   location_id: z.union([z.string(), z.number().int()]).optional(),
   collaborators: z.union([z.string(), z.array(z.string())]).optional(),
@@ -215,6 +224,7 @@ export const LinkedInParamsSchema = z.object({
   organization_id: z.string().optional(),
   reshare_urn: z.string().optional(),
   alt_text: AltTextSchema.optional(),
+  cover_url: CoverSourceSchema.optional(),
   countries: CountriesSchema.optional(),
   poll_question: z.string().min(1).max(140, {
     message: "LinkedIn poll_question must be 1-140 characters",
@@ -282,6 +292,9 @@ export const ThreadsParamsSchema = z.object({
   alt_text: AltTextSchema.optional(),
   topic_tag: z.string().max(50).refine((v) => !/[.&]/.test(v), {
     message: "Threads topic_tag can't contain periods or ampersands",
+  }).optional(),
+  first_comment: z.string().max(500, {
+    message: "Threads first_comment must be at most 500 characters",
   }).optional(),
 }).passthrough();
 

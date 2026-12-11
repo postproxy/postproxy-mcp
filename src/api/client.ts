@@ -47,7 +47,7 @@ import { createError, ErrorCodes, formatError, type ErrorCode } from "../utils/e
 import { log, logError } from "../utils/logger.js";
 import { isFilePath } from "../utils/validation.js";
 
-const PACKAGE_VERSION = "1.21.3";
+const PACKAGE_VERSION = "1.22.0";
 const USER_AGENT = `postproxy-mcp/${PACKAGE_VERSION} (node ${process.version}; ${process.platform})`;
 
 export class PostProxyClient {
@@ -114,9 +114,10 @@ export class PostProxyClient {
   }
 
   /**
-   * Platforms that accept a cover file upload (Instagram Reels, YouTube, Pinterest).
+   * Platforms that accept a cover file upload (Instagram Reels, YouTube, Pinterest,
+   * Facebook reels and feed videos, LinkedIn videos).
    */
-  private readonly COVER_FILE_PLATFORMS = ["instagram", "youtube", "pinterest"] as const;
+  private readonly COVER_FILE_PLATFORMS = ["instagram", "youtube", "pinterest", "facebook", "linkedin"] as const;
 
   /**
    * Extract per-platform cover_url values that are local file paths so they can be
@@ -1589,6 +1590,34 @@ export class PostProxyClient {
 
   async facebookWrite(profileId: string, method: string, action: string, body: any): Promise<any> {
     return this.request<any>(method, this.profilePath(profileId, "facebook", action), body);
+  }
+
+  // ─── Generic per-network profile endpoints ────────────────────────
+
+  /** GET `/profiles/:id/<network>/<action>`. Arrays are sent comma-separated. */
+  async profileNetworkGet(
+    profileId: string,
+    network: string,
+    action: string,
+    query: Record<string, unknown> = {}
+  ): Promise<any> {
+    const stringQuery: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null) continue;
+      stringQuery[key] = Array.isArray(value) ? value.join(",") : String(value);
+    }
+    return this.request<any>("GET", this.profilePath(profileId, network, action, stringQuery));
+  }
+
+  /** POST/PATCH `/profiles/:id/<network>/<action>` with a JSON body. */
+  async profileNetworkWrite(
+    profileId: string,
+    method: string,
+    network: string,
+    action: string,
+    body: any
+  ): Promise<any> {
+    return this.request<any>(method, this.profilePath(profileId, network, action), body);
   }
 
   // ─── Ads ──────────────────────────────────────────────────────────

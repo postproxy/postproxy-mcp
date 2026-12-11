@@ -93,3 +93,5 @@ export const handleFacebookBlockedUsersList = pageGet("facebook_blocked_users_li
 export const handleFacebookBlockedUserStatus = pageGet("facebook_blocked_user_status", "blocked_user_status", ["user"]);
 export const handleFacebookUsersBlock = pageWrite("facebook_users_block", "POST", "block_users", ["users"]);
 export const handleFacebookUsersUnblock = pageWrite("facebook_users_unblock", "POST", "unblock_users", ["users"]);
+export const handleFacebookTaggedPostsList = pageGet("facebook_tagged_posts_list", "tagged_posts");
+export const handleFacebookAudienceDemographics = pageGet("facebook_audience_demographics", "audience_demographics", ["breakdown"]);

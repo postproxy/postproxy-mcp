@@ -3,7 +3,7 @@
   "name": "dev.postproxy/postproxy",
   "title": "Postproxy",
   "description": "Publish, schedule, and manage social media posts across major platforms via the Postproxy API.",
-  "version": "1.20.1",
+  "version": "1.22.0",
   "websiteUrl": "https://postproxy.dev",
   "repository": {
     "url": "https://github.com/postproxy/postproxy-mcp",

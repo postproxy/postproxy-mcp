@@ -1037,6 +1037,11 @@ Payloads use Google's own shapes and camelCased keys in both directions, so a re
 | `google_business_media_create` | Add a photo or video |
 | `google_business_media_delete` | Remove a photo or video |
 | `google_business_search_keywords` | Monthly search keywords that surfaced the location in Search and Maps (up to 12 months per call, last 18 months available) |
+| `google_business_verification_state` | Whether the location is verified (`hasVoiceOfMerchant`) and what is still needed |
+| `google_business_verification_options` | Verification methods Google offers for the location (SMS, phone call, email, postcard); optional `language_code`, `address` (required for service-area businesses) |
+| `google_business_verification_request` | Start a verification with one offered `method`; Google sends the PIN. Keep the returned `verification.name` |
+| `google_business_verification_complete` | Submit the `pin` for a pending verification (`name`) |
+| `google_business_verifications_list` | Past and pending verifications of the location |
 
 #### Typical flow
 
@@ -1182,6 +1187,9 @@ The hierarchy is campaign → ad set → ad on every network (a Google or ChatGP
 | `ads_account_get` | One account: currency, status, billing, balance, spend cap, minimum daily budget |
 | `ads_account_health` | Can this account run ads right now? `ready`, `status` (`ok` / `attention` / `blocked`), `blockers`, per-check results |
 | `ads_account_identities` | TikTok accounts and custom identities an ad can run as (TikTok only) |
+| `ads_account_activity` | Change history of an ad account, read live: who changed what, when and through which application (`from` / `to`, default last 7 days, up to 30; Meta and Google only) |
+| `ads_account_advertisable_applications` | Apps the ad account can promote, with their store URLs, for goal `app_promotion` (Meta only) |
+| `ads_account_assign_to_group` | Move an ad account, with its campaigns, ad sets and ads, to another profile group (`target_profile_group_id`; needs an account-wide API key) |
 
 **Reading the structure**
 
@@ -1190,13 +1198,14 @@ The hierarchy is campaign → ad set → ad on every network (a Google or ChatGP
 | `ads_campaigns_list` / `ads_ad_sets_list` / `ads_ads_list` | List objects from the last sync (hourly for accounts with live ads). Filters: `status`, `platform`, `ad_account_id`, `campaign_id`, `ad_set_id`, `post_id`, `has_delivery`, `min_spend`, `source` (`all` / `postproxy`), `from` / `to`, `search`, `sort` (`newest`, `oldest`, `spend_desc`, `spend_asc`) |
 | `ads_tree` | Campaigns with their ad sets and ads nested; the quickest way to see an account's whole structure |
 | `ads_campaign_get` / `ads_ad_set_get` / `ads_ad_get` | One object with its latest synced metrics (`live: true` refetches) |
+| `ads_ad_import` | Import an ad the sync left out, by the network's own id (`ad_account_id`, `platform_id` from an `ads_insights` row), with its campaign and ad set |
 
 **Creating**
 
 | Tool | Purpose |
 |------|---------|
 | `ads_post_boost` | Turn a published post into an ad: campaign, ad set and ad in one call. Takes `post_id` (a Postproxy post) or `platform_post_id`; Meta, LinkedIn (Page posts), Pinterest (Pins), TikTok (Spark Ads) and X (promoted posts) |
-| `ads_ad_create` | An ad from your own creative, with its campaign and ad set. Required fields depend on the network and format (Meta link/media/carousel; Google Search, Performance Max or Display; LinkedIn single image, video, carousel, document, text or message; Pinterest Pin; TikTok video or carousel; ChatGPT chat card; X promoted-only post) |
+| `ads_ad_create` | An ad from your own creative, with its campaign and ad set. Required fields depend on the network and format (Meta link/media/carousel; Google Search, Performance Max or Display; LinkedIn single image, video, carousel, document, text or message; Pinterest Pin; TikTok video or carousel; ChatGPT chat card; X promoted-only post). On Meta, `platforms.meta_ads.placement_media` shows a different image per placement, and goal `app_promotion` with `app` runs an app install campaign (apps from `ads_account_advertisable_applications`) |
 | `ads_campaign_create` | An empty campaign to fill later |
 | `ads_ad_set_create` | An ad set in an existing campaign, with no ad in it |
 
@@ -1221,6 +1230,7 @@ The hierarchy is campaign → ad set → ad on every network (a Google or ChatGP
 |------|---------|
 | `ads_campaign_analytics` / `ads_ad_set_analytics` / `ads_ad_analytics` | Live report for one object over `from` / `to` (default last 30 days): summary, daily rows and optional `breakdowns` |
 | `ads_insights` | One report across many objects: `level` (`account`, `campaign`, `ad_set`, `ad`) with `ids` or a whole `ad_account_id`; one row per object per day |
+| `ads_alerts` | What needs attention, from synced data: rejected ads, delivery issues, disabled or unpaid ad accounts, failing syncs, lost connections. Filters: `ad_account_id`, `profile_id`, `platform` |
 
 **Targeting**
 
@@ -1286,15 +1296,19 @@ Using platform names:
 Publish "Exciting news!" to linkedin and twitter
 ```
 
-### Instagram Reel Audio and Collaboration Invites
+### Instagram Reel Audio, Collaboration Invites and Audience
 
 | Tool | Description |
 |------|-------------|
 | `instagram_available_audio` | Search Meta's music / original-sound library (trending when no `search_query`); pass the `audio_id` to a reel |
 | `instagram_collaboration_invites_list` | List incoming collab invites (paginate with `after`) |
 | `instagram_collaboration_invite_accept` / `instagram_collaboration_invite_decline` | Accept or decline an invite by `media_id` |
+| `instagram_tagged_media_list` | Posts from other accounts that tag this account (paginate with `after`) |
+| `instagram_audience_demographics` | Followers or engaged audience by `breakdown` (`age`, `gender`, `country`, `city`, `age,gender`); optional `type` (`followers`/`engaged`), `timeframe` |
+| `instagram_online_followers` | Followers online per hour of the day for the last 30 days — pick the best hours to post |
+| `instagram_account_insights` | Account totals (`reach`, `views`, `accounts_engaged`, `total_interactions`, …) for any `from` / `to` range, including dates before the profile was connected; optional `breakdown` |
 
-These only work for Instagram profiles connected through Facebook Login (`profile_groups_initialize_connection` with `onboarding: "facebook"`); Instagram Login profiles return `422`.
+Reel audio, collaboration invites and tagged media only work for Instagram profiles connected through Facebook Login (`profile_groups_initialize_connection` with `onboarding: "facebook"`); Instagram Login profiles return `422`. Audience demographics, online followers and account insights work with either login and are read live from Instagram (not stored).
 
 ### Facebook Page Profile, Reel Collaborators and Blocked Users
 
@@ -1303,6 +1317,8 @@ These only work for Instagram profiles connected through Facebook Login (`profil
 | `facebook_page_get` | Read a Page's profile fields (about, description, website, phone, emails, …); optional `fields` |
 | `facebook_page_update` | Update Page profile fields; send only the ones to change |
 | `facebook_reel_collaborators` | Invite status (`pending`/`accepted`/`declined`) of Pages invited via a reel's `collaborators`, by `post_id` |
+| `facebook_tagged_posts_list` | Public posts that tag or mention the Page, newest tag first (`limit`, paginate with `after`) |
+| `facebook_audience_demographics` | Where the Page's followers are, by `breakdown` `country` or `city` |
 | `facebook_blocked_users_list` | List people banned from the Page (paginate with `after`) |
 | `facebook_blocked_user_status` | Check whether one Page-scoped `user` is banned |
 | `facebook_users_block` / `facebook_users_unblock` | Ban or unban up to 50 Page-scoped user IDs |
@@ -1315,10 +1331,18 @@ Every tool except `facebook_reel_collaborators` takes `page_id` — a placement 
 |------|-------------|
 | `tiktok_creator_info` | The posting settings TikTok allows for the profile right now: `privacy_level_options`, `comment_disabled`, `duet_disabled`, `stitch_disabled`, `max_video_post_duration_sec`, plus the creator's username, nickname and avatar |
 | `tiktok_trending_music` | Up to 100 trending Commercial Music Library tracks (optional `genre`, `date_range` `1DAY`/`7DAY`/`30DAY`, `country_code`) |
+| `tiktok_audience_demographics` | Followers by `breakdown` (`age`, `gender`, `country`, `city`) as a share from 0 to 1 (TikTok Business login) |
+| `tiktok_online_followers` | Followers online per hour for recent days (TikTok Business login) |
 
 Call `tiktok_creator_info` before `post_publish` to pick a valid `platforms.tiktok.privacy_status` and stay within the video length limit; it works for any TikTok profile.
 
 Pass a `song_clip_id` (from `trending_song_clip` or `full_duration_song_clip`) as `platforms.tiktok.audio_id` in `post_publish`. Trending music is only for TikTok profiles connected through TikTok Business login (on or after 2026-09-30); other connections return `422` until reconnected.
+
+### LinkedIn
+
+| Tool | Description |
+|------|-------------|
+| `linkedin_audience_demographics` | Followers of an organization page by `breakdown` (`seniority`, `function`, `industry`, `company_size`, `country`, `region`); takes `organization_id` from `profiles_placements` |
 
 ### Pinterest Boards
 
@@ -1327,7 +1351,7 @@ Pass a `song_clip_id` (from `trending_song_clip` or `full_duration_song_clip`) a
 | `pinterest_board_create` | Create a board (`name`, optional `description`, `privacy` `PUBLIC`/`PROTECTED`); returns the new placement, whose `id` is the `board_id` to publish to |
 | `pinterest_board_delete` | Delete a board by `board_id` — **also deletes every Pin on it; irreversible** |
 
-### YouTube Playlists
+### YouTube Playlists and Audience
 
 | Tool | Description |
 |------|-------------|
@@ -1335,6 +1359,7 @@ Pass a `song_clip_id` (from `trending_song_clip` or `full_duration_song_clip`) a
 | `youtube_playlist_create` | Create a playlist (`title` ≤150 chars, `description`, `privacy_status`) |
 | `youtube_playlist_update` | Update `title`, `description`, `privacy_status`; omitted fields are kept |
 | `youtube_playlist_delete` | Delete a playlist (its videos stay on the channel) |
+| `youtube_audience_demographics` | Viewers by `breakdown` (`age`, `gender`, `age,gender` as a share of viewers; `country` as views) over `from` / `to` (default last 90 days) |
 
 Pass a playlist's `id` as `platforms.youtube.playlist_id` in `post_publish` to add the uploaded video to it. Create/update/delete cost 50 YouTube API quota units each.
 
@@ -1682,6 +1707,8 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `privacy_status`: "public" | "unlisted" | "private"
 - `cover_url`: String - custom thumbnail URL
 - `playlist_id`: String - add the video to this playlist (from `youtube_playlists_list`)
+- `first_comment`: String - comment posted once YouTube finishes processing the video (max 10,000 chars)
+- `notify_subscribers`: Boolean - `false` uploads without notifying the channel's subscribers (default `true`)
 
 **TikTok:**
 - `privacy_status`: "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS" | "FOLLOWER_OF_CREATOR" | "SELF_ONLY"
@@ -1689,6 +1716,7 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `auto_add_music`: Boolean - enable automatic music
 - `made_with_ai`: Boolean - mark content as AI-generated
 - `disable_comment`: Boolean - disable comments
+- `first_comment`: String - comment posted once the post is public (max 150 chars; TikTok Business profiles only)
 - `disable_duet`: Boolean - disable duets
 - `disable_stitch`: Boolean - disable stitches
 - `brand_content_toggle`: Boolean - mark as paid partnership (third-party)
@@ -1710,7 +1738,9 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `page_id`: String - page ID for posting to company pages
 - `link`: String - URL shared as a link post with preview card (text-only)
 - `alt_text`: String or array - image alt text
-- `made_with_ai`: Boolean - AI disclosure (photo posts only)
+- `cover_url`: String - cover image for feed videos and reels (URL or local file path, up to 10 MB; not stories)
+- `made_with_ai`: Boolean - AI disclosure (photo posts and reels)
+- `upload_as_draft`: Boolean - save as an unpublished draft in the Page's Publishing Tools instead of publishing (posts, reels). `published` then means "saved to drafts"; `first_comment` and reel `collaborators` are skipped
 - `countries`: Array or comma-separated string - ISO country codes to restrict viewers to
 - `location_id`: String - numeric ID of a Facebook Page with an address to tag as the location, the same ID Instagram's `location_id` takes (text, link and photo posts and reels; video feed posts ignore it; not stories)
 
@@ -1719,6 +1749,7 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `organization_id`: String - organization ID for company page posts
 - `reshare_urn`: String - reshare an existing LinkedIn post
 - `alt_text`: String or array - image alt text
+- `cover_url`: String - cover image for video posts (URL or local file path)
 - `countries`: Array or comma-separated string - country targeting (organization posts only, up to 25)
 - `poll_question` / `poll_options` / `poll_duration_days`: poll format — question 1-140 chars, 2-4 options of ≤30 chars, duration 1/3/7/14 days
 - `document_title`: String - title shown above an attached document (defaults to the file name)
@@ -1759,11 +1790,12 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `made_with_ai`: Boolean - label AI-generated media (ignored on tweets without media)
 - `paid_partnership`: Boolean - label the tweet as a paid partnership
 - In a thread, `reply_settings`, `quote_tweet_id` and `reply_to_tweet_id` apply to the first tweet; `made_with_ai` and `paid_partnership` to every tweet
-- Media: video up to 20 min, 512 MB
+- Media: up to 20 images per post; video up to 20 min, 512 MB
 
 **Threads:**
 - `alt_text`: String or array - image alt text
 - `topic_tag`: String - one topic tag without `#`, max 50 chars, no periods or ampersands
+- `first_comment`: String - published as a reply to the post right after publishing (max 500 chars)
 
 For complete documentation, see the [Platform Parameters Reference](https://postproxy.dev/reference/platform-parameters/).
 
@@ -1800,6 +1832,20 @@ Show me the stats for post abc123
 
 ```
 Get stats for posts abc123 and def456 filtered to Instagram only, from February 1st to today
+```
+
+### Audience Insights
+
+```
+When are my Instagram followers online? Suggest the three best hours to post.
+```
+
+```
+Break down my LinkedIn company page followers by seniority and industry
+```
+
+```
+What was my Instagram reach and views for September, split by reels vs posts?
 ```
 
 ### List Placements
@@ -1922,6 +1968,18 @@ Which campaigns spent the most this month? Pause anything with zero clicks.
 
 ```
 Generate keyword ideas for https://acme.example and add the 10 best ones to ad group adset_456
+```
+
+```
+Is anything wrong with my ads right now? Show rejected ads and account problems.
+```
+
+```
+Who changed the budget on my Meta ad account this week?
+```
+
+```
+Create a paused app install campaign on Meta for my iOS app: $20/day, US, iOS 14 and above
 ```
 
 ```

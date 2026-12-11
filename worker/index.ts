@@ -12,7 +12,7 @@ import { TOOL_DEFINITIONS } from "../src/server.js";
 import { hasStoryFormat, validateDmInteractive } from "../src/utils/validation.js";
 import { buildAdsRequest } from "../src/tools/ads-definitions.js";
 
-const PACKAGE_VERSION = "1.21.3";
+const PACKAGE_VERSION = "1.22.0";
 
 // The remote server never asks the user for credentials or one-time codes in
 // chat (OpenAI plugin review treats that as collecting access secrets). Those
@@ -1307,6 +1307,16 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     return JSON.stringify(response, null, 2);
   }
 
+  /** GET a per-network profile endpoint, passing every argument but profile_id as the query. */
+  private async profileRead(args: any, network: string, action: string, required: string[] = []): Promise<string> {
+    const { profile_id, ...rest } = args ?? {};
+    const query: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(rest)) {
+      query[key] = Array.isArray(value) ? value.join(",") : value;
+    }
+    return this.profileApi(args, "GET", network, action, required, { query });
+  }
+
   private async handleInstagramAvailableAudio(args: any): Promise<string> {
     return this.profileApi(args, "GET", "instagram", "available_audio", [], {
       query: { audio_type: args?.audio_type, search_query: args?.search_query },
@@ -1997,6 +2007,36 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
         return await this.handleFacebookPageUpdate(args);
       case "facebook_reel_collaborators":
         return await this.handleFacebookReelCollaborators(args);
+      case "instagram_tagged_media_list":
+        return await this.profileRead(args, "instagram", "tagged_media");
+      case "instagram_audience_demographics":
+        return await this.profileRead(args, "instagram", "audience_demographics", ["breakdown"]);
+      case "instagram_online_followers":
+        return await this.profileRead(args, "instagram", "online_followers");
+      case "instagram_account_insights":
+        return await this.profileRead(args, "instagram", "account_insights");
+      case "facebook_tagged_posts_list":
+        return await this.facebookPageGet(args, "tagged_posts");
+      case "facebook_audience_demographics":
+        return await this.facebookPageGet(args, "audience_demographics", ["breakdown"]);
+      case "tiktok_audience_demographics":
+        return await this.profileRead(args, "tiktok", "audience_demographics", ["breakdown"]);
+      case "tiktok_online_followers":
+        return await this.profileRead(args, "tiktok", "online_followers");
+      case "linkedin_audience_demographics":
+        return await this.profileRead(args, "linkedin", "audience_demographics", ["organization_id", "breakdown"]);
+      case "youtube_audience_demographics":
+        return await this.profileRead(args, "youtube", "audience_demographics", ["breakdown"]);
+      case "google_business_verification_options":
+        return await this.googleBusinessWrite(args, "POST", "fetch_verification_options", ["location_id"]);
+      case "google_business_verification_request":
+        return await this.googleBusinessWrite(args, "POST", "request_verification", ["location_id", "method"]);
+      case "google_business_verification_complete":
+        return await this.googleBusinessWrite(args, "POST", "complete_verification", ["location_id", "name", "pin"]);
+      case "google_business_verifications_list":
+        return await this.profileRead(args, "google_business", "verifications", ["location_id"]);
+      case "google_business_verification_state":
+        return await this.profileRead(args, "google_business", "verification_state", ["location_id"]);
       case "facebook_blocked_users_list":
         return await this.facebookPageGet(args, "blocked_users");
       case "facebook_blocked_user_status":
@@ -2095,6 +2135,11 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
         return await this.handleWhatsappDatasetCreate(args);
       case "whatsapp_conversion_event_send":
         return await this.handleWhatsappConversionEventSend(args);
+      case "ads_account_activity":
+      case "ads_account_advertisable_applications":
+      case "ads_account_assign_to_group":
+      case "ads_alerts":
+      case "ads_ad_import":
       case "ads_account_get":
       case "ads_account_health":
       case "ads_account_identities":

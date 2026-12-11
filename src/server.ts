@@ -82,11 +82,20 @@ import {
   handleGoogleBusinessMediaCreate,
   handleGoogleBusinessMediaDelete,
   handleGoogleBusinessSearchKeywords,
+  handleGoogleBusinessVerificationOptions,
+  handleGoogleBusinessVerificationRequest,
+  handleGoogleBusinessVerificationComplete,
+  handleGoogleBusinessVerificationsList,
+  handleGoogleBusinessVerificationState,
 } from "./tools/google-business.js";
 import {
   handleInstagramAvailableAudio,
   handleInstagramCollaborationInvitesList,
   handleInstagramCollaborationInviteRespond,
+  handleInstagramTaggedMediaList,
+  handleInstagramAudienceDemographics,
+  handleInstagramOnlineFollowers,
+  handleInstagramAccountInsights,
 } from "./tools/instagram.js";
 import {
   handleFacebookPageGet,
@@ -96,14 +105,23 @@ import {
   handleFacebookBlockedUserStatus,
   handleFacebookUsersBlock,
   handleFacebookUsersUnblock,
+  handleFacebookTaggedPostsList,
+  handleFacebookAudienceDemographics,
 } from "./tools/facebook.js";
-import { handleTiktokCreatorInfo, handleTiktokTrendingMusic } from "./tools/tiktok.js";
+import {
+  handleTiktokCreatorInfo,
+  handleTiktokTrendingMusic,
+  handleTiktokAudienceDemographics,
+  handleTiktokOnlineFollowers,
+} from "./tools/tiktok.js";
+import { handleLinkedinAudienceDemographics } from "./tools/linkedin.js";
 import { handlePinterestBoardCreate, handlePinterestBoardDelete } from "./tools/pinterest.js";
 import {
   handleYouTubePlaylistsList,
   handleYouTubePlaylistCreate,
   handleYouTubePlaylistUpdate,
   handleYouTubePlaylistDelete,
+  handleYouTubeAudienceDemographics,
 } from "./tools/youtube.js";
 import {
   handleWhatsappTemplatesList,
@@ -275,7 +293,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "profiles_list",
-    description: "List all available social media profiles for posting. Optionally filter by profile_group_id.",
+    description: "List all available social media profiles for posting. Optionally filter by profile_group_id. Each profile carries byok: true when it was connected through your own developer keys for the platform, false when it uses Postproxy's app.",
     annotations: {
       title: "List Profiles",
       readOnlyHint: true,
@@ -362,22 +380,22 @@ export const TOOL_DEFINITIONS = [
             },
             youtube: {
               type: "object",
-              description: "YouTube: title (string), privacy_status (public|unlisted|private), cover_url (custom thumbnail — URL or local file path; local paths are uploaded as cover_file), made_for_kids (bool), tags (array of strings), category_id (string, defaults to '22' People & Blogs), contains_synthetic_media (bool, disclose AI-generated content), playlist_id (string, add the video to this channel playlist — from youtube_playlists_list or youtube_playlist_create; checked before upload, an unknown id fails the post)",
+              description: "YouTube: title (string), privacy_status (public|unlisted|private), cover_url (custom thumbnail — URL or local file path; local paths are uploaded as cover_file), made_for_kids (bool), tags (array of strings), category_id (string, defaults to '22' People & Blogs), contains_synthetic_media (bool, disclose AI-generated content), playlist_id (string, add the video to this channel playlist — from youtube_playlists_list or youtube_playlist_create; checked before upload, an unknown id fails the post), first_comment (string, max 10,000 chars — posted once YouTube finishes processing the video; not posted when the video has comments turned off, e.g. made_for_kids), notify_subscribers (bool, default true — false uploads without notifying the channel's subscribers; set at upload time only)",
               additionalProperties: true,
             },
             tiktok: {
               type: "object",
-              description: "TikTok: format (video|image), privacy_status (PUBLIC_TO_EVERYONE|MUTUAL_FOLLOW_FRIENDS|FOLLOWER_OF_CREATOR|SELF_ONLY), photo_cover_index (integer, image only), auto_add_music (bool, image only), made_with_ai (bool, video only), disable_comment (bool), disable_duet (bool, video only), disable_stitch (bool, video only), brand_content_toggle (bool), brand_organic_toggle (bool), upload_as_draft (bool, send to the creator's TikTok inbox instead of publishing), thumb_offset (string ms, video cover frame; cover_url wins if both set), title (string, image only — shown above the caption, max 90 chars, truncated), audio_id (string, video or image — a song_clip_id from tiktok_trending_music; profiles connected on or after 2026-09-30 only; dropped on upload_as_draft), audio_volume (integer 0-100, default 50, video — music volume), video_volume (integer 0-100, video — volume of the video's own audio when audio_id is set), strip_audio (bool, video — remove the video's own audio track before publishing)",
+              description: "TikTok: format (video|image), privacy_status (PUBLIC_TO_EVERYONE|MUTUAL_FOLLOW_FRIENDS|FOLLOWER_OF_CREATOR|SELF_ONLY), photo_cover_index (integer, image only), auto_add_music (bool, image only), made_with_ai (bool, video only), disable_comment (bool), first_comment (string, max 150 chars — TikTok Business profiles only, others get 422; posted once TikTok finishes moderation and the post is public, which can take minutes to hours; not posted for upload_as_draft or when comments are disabled), disable_duet (bool, video only), disable_stitch (bool, video only), brand_content_toggle (bool), brand_organic_toggle (bool), upload_as_draft (bool, send to the creator's TikTok inbox instead of publishing), thumb_offset (string ms, video cover frame; cover_url wins if both set), title (string, image only — shown above the caption, max 90 chars, truncated), audio_id (string, video or image — a song_clip_id from tiktok_trending_music; profiles connected on or after 2026-09-30 only; dropped on upload_as_draft), audio_volume (integer 0-100, default 50, video — music volume), video_volume (integer 0-100, video — volume of the video's own audio when audio_id is set), strip_audio (bool, video — remove the video's own audio track before publishing)",
               additionalProperties: true,
             },
             facebook: {
               type: "object",
-              description: "Facebook: format (post|story|reel; story requires empty content), title (string, reel only), first_comment (string), page_id (string, use profiles.placements to get available pages), link (string, URL shared as a link post with preview card — text-only, can't be combined with media), alt_text (string or array matching media order), made_with_ai (bool, photo posts only), countries (ISO 3166-1 alpha-2 codes, array or comma-separated string — restrict to viewers in these countries), location_id (string, post/reel — numeric ID of a Facebook Page that has an address, NOT a place name, same ID Instagram's location_id takes; text, link and photo posts and reels; on multi-photo posts tags the whole post; video feed posts ignore it — publish as a reel to tag a video; stories reject it), collaborators (reel only — Facebook Page IDs, not usernames, array or comma-separated; each Page gets an invite and the reel appears on it once accepted; 10 invites per Page per 24h; check status with facebook_reel_collaborators), comment_dm (object, feed posts and reels — DM people who comment a keyword: {keywords: string[] (required; whole-word, typo-tolerant, multi-word keywords must appear in order; keep them distinctive), text (DM text, required unless elements), quick_replies/buttons/card/elements (optional, same as dm_comment_private_reply), public_reply (string, also reply publicly on the comment), delay_seconds (0-3600, default 0)}; one DM per comment, only for comments arriving after it's set, counts toward the engagement quota, requires DMs enabled; add/change/remove on a published post with post_update — null turns it off)",
+              description: "Facebook: format (post|story|reel; story requires empty content), title (string, reel only), first_comment (string), page_id (string, use profiles.placements to get available pages), link (string, URL shared as a link post with preview card — text-only, can't be combined with media), alt_text (string or array matching media order), cover_url (cover image for a feed video or reel — URL or local file path; local paths are uploaded as cover_file; up to 10 MB, same aspect ratio as the video, 9:16 for reels; ignored on posts without a video; stories don't take one; if it can't be downloaded or Facebook rejects it the post fails), made_with_ai (bool, photo posts and reels; feed videos and stories ignore it), upload_as_draft (bool, post/reel — save as an unpublished draft in the Page's Publishing Tools instead of publishing; status 'published' then means saved to drafts, not live: first_comment is skipped, reel collaborators are not invited, permalink stays null and no stats or comments are collected; Facebook removes drafts left unpublished for about 30 days; stories have no draft state; unrelated to a Postproxy draft), countries (ISO 3166-1 alpha-2 codes, array or comma-separated string — restrict to viewers in these countries), location_id (string, post/reel — numeric ID of a Facebook Page that has an address, NOT a place name, same ID Instagram's location_id takes; text, link and photo posts and reels; on multi-photo posts tags the whole post; video feed posts ignore it — publish as a reel to tag a video; stories reject it), collaborators (reel only — Facebook Page IDs, not usernames, array or comma-separated; each Page gets an invite and the reel appears on it once accepted; 10 invites per Page per 24h; check status with facebook_reel_collaborators), comment_dm (object, feed posts and reels — DM people who comment a keyword: {keywords: string[] (required; whole-word, typo-tolerant, multi-word keywords must appear in order; keep them distinctive), text (DM text, required unless elements), quick_replies/buttons/card/elements (optional, same as dm_comment_private_reply), public_reply (string, also reply publicly on the comment), delay_seconds (0-3600, default 0)}; one DM per comment, only for comments arriving after it's set, counts toward the engagement quota, requires DMs enabled; add/change/remove on a published post with post_update — null turns it off)",
               additionalProperties: true,
             },
             linkedin: {
               type: "object",
-              description: "LinkedIn: format (post|poll), organization_id (string for company pages), reshare_urn (string, reshare an existing LinkedIn post; no own media), alt_text (string or array matching media order), countries (organization posts only — ISO 3166-1 alpha-2 codes, array or comma-separated, up to 25; audience must exceed 300 followers), poll_question (poll: 1-140 chars), poll_options (poll: 2-4 strings, max 30 chars each; polls can't carry media), poll_duration_days (poll: 1|3|7|14, default 7), document_title (string, title shown above an attached PDF/DOC/DOCX/PPT/PPTX; defaults to the file name), first_comment (string, max 1,250 chars, posted right after publishing as the same author; not available on profiles connected before 2026-10-28)",
+              description: "LinkedIn: format (post|poll), organization_id (string for company pages), reshare_urn (string, reshare an existing LinkedIn post; no own media), alt_text (string or array matching media order), cover_url (cover image for a video post — URL or local file path; local paths are uploaded as cover_file; ignored on posts without a video), countries (organization posts only — ISO 3166-1 alpha-2 codes, array or comma-separated, up to 25; audience must exceed 300 followers), poll_question (poll: 1-140 chars), poll_options (poll: 2-4 strings, max 30 chars each; polls can't carry media), poll_duration_days (poll: 1|3|7|14, default 7), document_title (string, title shown above an attached PDF/DOC/DOCX/PPT/PPTX; defaults to the file name), first_comment (string, max 1,250 chars, posted right after publishing as the same author; not available on profiles connected before 2026-10-28)",
               additionalProperties: true,
             },
             pinterest: {
@@ -387,12 +405,12 @@ export const TOOL_DEFINITIONS = [
             },
             twitter: {
               type: "object",
-              description: "Twitter/X: format (post|poll), alt_text (string or array matching media order, max 1,000 chars), poll_options (poll: 2-4 strings, max 25 chars each), poll_duration_minutes (poll: integer 5-10080), reply_settings (post|poll — following|mentionedUsers|subscribers|verified limits who can reply; everyone when omitted; in a thread X applies the first tweet's setting to the whole conversation), quote_tweet_id (tweet ID or URL to quote), reply_to_tweet_id (tweet ID or URL to reply to — X accepts replies to your own tweets and tweets that mention you; can't be combined with reply_settings), made_with_ai (bool, AI-generated media label; ignored on tweets without media), paid_partnership (bool, paid partnership label). Supports threads: quote_tweet_id/reply_to_tweet_id/reply_settings apply to the first tweet, made_with_ai/paid_partnership to every tweet. Videos up to 20 min, 512 MB.",
+              description: "Twitter/X: format (post|poll), alt_text (string or array matching media order, max 1,000 chars), poll_options (poll: 2-4 strings, max 25 chars each), poll_duration_minutes (poll: integer 5-10080), reply_settings (post|poll — following|mentionedUsers|subscribers|verified limits who can reply; everyone when omitted; in a thread X applies the first tweet's setting to the whole conversation), quote_tweet_id (tweet ID or URL to quote), reply_to_tweet_id (tweet ID or URL to reply to — X accepts replies to your own tweets and tweets that mention you; can't be combined with reply_settings), made_with_ai (bool, AI-generated media label; ignored on tweets without media), paid_partnership (bool, paid partnership label). Supports threads: quote_tweet_id/reply_to_tweet_id/reply_settings apply to the first tweet, made_with_ai/paid_partnership to every tweet. Up to 20 images per post. Videos up to 20 min, 512 MB.",
               additionalProperties: true,
             },
             threads: {
               type: "object",
-              description: "Threads: alt_text (string or array matching media order), topic_tag (string, one tag without the leading #, max 50 chars, no periods or ampersands). Supports threads.",
+              description: "Threads: alt_text (string or array matching media order), topic_tag (string, one tag without the leading #, max 50 chars, no periods or ampersands), first_comment (string, max 500 chars — published as a reply to the post right after publishing). Supports threads.",
               additionalProperties: true,
             },
             bluesky: {
@@ -2071,6 +2089,86 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "instagram_tagged_media_list",
+    description: "List posts from other accounts in which this Instagram account is tagged on the photo or video. Returns { tagged_media: [{ media_id, username, caption, media_type, permalink, timestamp }], next_cursor, cached }; paginate with after = next_cursor (null on the last page). timestamp is when the post was published — Instagram doesn't report when the tag was added, so track media_id to spot new entries. Media from private accounts is not listed. An @mention in a caption or comment is a different thing (profile_mention.created webhook). Only works for Instagram profiles connected through Facebook Login — Instagram Login profiles get 422. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "List Instagram Tagged Media",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of an Instagram profile connected via Facebook Login"},
+        after: {"type": "string", "description": "Cursor from a previous response's next_cursor"},
+      },
+      required: ["profile_id"],
+    },
+  },
+  {
+    name: "instagram_audience_demographics",
+    description: "Who follows an Instagram account, or who engaged with it, split by age, gender, country or city. Returns { data: [{ <breakdown key(s)>, value }], cached }, sorted by value (a count of accounts, not a percentage), highest first. age is 13-17 … 65+, gender F / M / U, country an ISO 3166-1 alpha-2 code, city a name with its region. Instagram returns only the top 45 countries and cities, so those rows don't add up to the whole audience. data is empty under 100 followers or, for engaged, when too few accounts engaged. Updated with a delay of up to 48 hours. Works with either Instagram login. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "Instagram Audience Demographics",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of an Instagram profile"},
+        breakdown: {"type": "string", "description": "age, gender, country, city, or 'age,gender' for every age and gender pair", "enum": ["age", "gender", "country", "city", "age,gender"]},
+        type: {"type": "string", "description": "followers (default) or engaged (accounts that interacted with the profile's content)", "enum": ["followers", "engaged"]},
+        timeframe: {"type": "string", "description": "For type engaged only: this_month (default) or this_week", "enum": ["this_month", "this_week"]},
+      },
+      required: ["profile_id", "breakdown"],
+    },
+  },
+  {
+    name: "instagram_online_followers",
+    description: "How many of an Instagram account's followers were online in each hour of the day, for the last 30 days — use it to pick the hours to post at. Returns { data: [{ date, hours: { \"0\": n, … \"23\": n } }], cached }, one row per day, oldest first. Instagram fills a day about two days later, so the two most recent days are missing. Instagram doesn't document the hours' timezone; in practice hour 0 starts at midnight Pacific Time. Empty for accounts with fewer than 100 followers. Works with either Instagram login. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "Instagram Online Followers",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of an Instagram profile"},
+      },
+      required: ["profile_id"],
+    },
+  },
+  {
+    name: "instagram_account_insights",
+    description: "Instagram account totals for a date range you choose, read live from Instagram — unlike profiles_stats it also answers for dates before the profile was connected. Returns { from, to, data: [{ metric, value, breakdown?: [{ <breakdown key>, value }] }], cached }. value is the total over the whole range; reach and accounts_engaged count unique accounts, so two ranges can't be added together. The range can cover up to 90 days for Instagram Login profiles and 30 days for Facebook Login profiles (400 beyond that). A metric Instagram doesn't serve for the account is left out instead of returned as 0. No organic/paid split. Updated with a delay of up to 48 hours. Works with either Instagram login.",
+    annotations: {
+      title: "Instagram Account Insights",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of an Instagram profile"},
+        from: {"type": "string", "description": "First day, YYYY-MM-DD. Defaults to 29 days before to"},
+        to: {"type": "string", "description": "Last day, YYYY-MM-DD. Defaults to today"},
+        metrics: {"type": "array", "items": {"type": "string", "enum": ["reach", "views", "accounts_engaged", "total_interactions", "likes", "comments", "saves", "shares", "profile_views", "website_clicks"]}, "description": "Metrics to return. Defaults to reach, views, accounts_engaged and total_interactions (with a breakdown: those of the four it supports)"},
+        breakdown: {"type": "string", "description": "follow_type (FOLLOWER / NON_FOLLOWER; reach and views only) or media_product_type (POST, REEL, STORY, …; reach, views, total_interactions, likes, comments, saves, shares)", "enum": ["follow_type", "media_product_type"]},
+      },
+      required: ["profile_id"],
+    },
+  },
+  {
     name: "facebook_page_get",
     description: "Read a Facebook Page's profile fields — about, description, website, phone, emails, category, follower counts and other contact/company details. This is the Page itself, not posts published to it. Facebook omits fields the Page has never set. Uses Graph API field names.",
     annotations: {
@@ -2229,6 +2327,47 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "facebook_tagged_posts_list",
+    description: "List public posts that tag or mention a Facebook Page, newest tag first. Returns { tagged_posts: [{ post_id, author: { id, name } | null, message, permalink, created_time, tagged_time }], next_cursor, cached }; paginate with after = next_cursor (null on the last page). Use tagged_time to pick up entries you haven't seen. author is null when Facebook doesn't share who posted (personal profiles and some Pages). The Page's own posts are left out. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "List Facebook Tagged Posts",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a Facebook profile"},
+        page_id: {"type": "string", "description": "Placement id of the Page, from profiles_placements"},
+        limit: {"type": "number", "description": "Page size"},
+        after: {"type": "string", "description": "Cursor from a previous response's next_cursor"},
+      },
+      required: ["profile_id", "page_id"],
+    },
+  },
+  {
+    name: "facebook_audience_demographics",
+    description: "Where a Facebook Page's followers are, by country or by city. Returns { data: [{ country | city, value }], cached }, sorted by value (number of followers), highest first. country is an ISO 3166-1 alpha-2 code; city is a name with its region or country. Facebook returns its latest daily snapshot limited to the top countries and cities, so rows don't add up to the follower count. Facebook no longer provides age and gender for Pages. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "Facebook Audience Demographics",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a Facebook profile"},
+        page_id: {"type": "string", "description": "Placement id of the Page, from profiles_placements"},
+        breakdown: {"type": "string", "description": "country or city", "enum": ["country", "city"]},
+      },
+      required: ["profile_id", "page_id", "breakdown"],
+    },
+  },
+  {
     name: "tiktok_trending_music",
     description: "List up to 100 trending tracks from TikTok's Commercial Music Library (not paginated; TikTok's field names). To attach one when publishing, pass a song_clip_id — from trending_song_clip (the short popular part) or full_duration_song_clip (whole track) — as platforms.tiktok.audio_id in post_publish. Durations are in seconds. Only for TikTok profiles connected through TikTok Business login (on or after 2026-09-30); other TikTok connections get 422 until reconnected.",
     annotations: {
@@ -2263,6 +2402,63 @@ export const TOOL_DEFINITIONS = [
         profile_id: { type: "string", description: "Profile hashid of a TikTok profile" },
       },
       required: ["profile_id"],
+    },
+  },
+  {
+    name: "tiktok_audience_demographics",
+    description: "Who follows a TikTok account, by age, gender, country or city. Returns { data: [{ <breakdown key>, value }], cached }, sorted by value, highest first. value is a SHARE of followers from 0 to 1, not a count. age is 18-24 … 55+; gender Female / Male / Other; country an ISO 3166-1 alpha-2 code or Others; city a country code and city name such as 'MX Mexico City'. age, gender and country rows add up to 1; city rows cover only the listed cities. TikTok needs at least 100 followers. Only for TikTok profiles connected through TikTok Business login (on or after 2026-09-30); other TikTok connections get 422. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "TikTok Audience Demographics",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a TikTok profile connected through TikTok Business login"},
+        breakdown: {"type": "string", "description": "age, gender, country or city", "enum": ["age", "gender", "country", "city"]},
+      },
+      required: ["profile_id", "breakdown"],
+    },
+  },
+  {
+    name: "tiktok_online_followers",
+    description: "How many of a TikTok account's followers were online in each hour, for the most recent days TikTok has data for — use it to pick the hours to post at. Returns { data: [{ date, hours: { \"0\": n, … \"23\": n } }], cached }, one row per day, oldest first; days TikTok hasn't filled yet are left out. Only for TikTok profiles connected through TikTok Business login; other TikTok connections get 422. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "TikTok Online Followers",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a TikTok profile connected through TikTok Business login"},
+      },
+      required: ["profile_id"],
+    },
+  },
+  {
+    name: "linkedin_audience_demographics",
+    description: "Who follows a LinkedIn organization page, by seniority, job function, industry, company size, country or region. Returns { data: [{ <breakdown key>, value }], cached }, sorted by value (number of followers, organic and paid together), highest first. seniority, function, industry, country and region come back as names (a value LinkedIn has no name for stays a URN); company_size is LinkedIn's range such as SIZE_11_TO_50. LinkedIn returns the top values over the page's lifetime: there is no date range, and no age or gender. Organization pages only — personal LinkedIn profiles have no follower demographics. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "LinkedIn Audience Demographics",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a LinkedIn profile that manages the organization page"},
+        organization_id: {"type": "string", "description": "Organization page id: an organization placement from profiles_placements"},
+        breakdown: {"type": "string", "description": "seniority, function, industry, company_size, country or region", "enum": ["seniority", "function", "industry", "company_size", "country", "region"]},
+      },
+      required: ["profile_id", "organization_id", "breakdown"],
     },
   },
   {
@@ -2768,6 +2964,113 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "google_business_verification_options",
+    description: "List the verification methods Google offers for a Google Business Profile location. Returns { options: [{ verificationMethod, phoneNumber?, emailData?: { domain, user, isUserNameEditable }, … }] }. Google decides the methods per location (SMS, PHONE_CALL, EMAIL, ADDRESS postcard, AUTO) and may offer none: a location with nothing to offer, including one already verified, returns {}. When Google only offers video verification (OFFLINE_VIDEO) the response carries a videoCaptureUrl and the owner completes it in Google's own UI — it can't be done through the API. Always call this before google_business_verification_request.",
+    annotations: {
+      title: "Fetch Google Business Verification Options",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a google_business profile"},
+        location_id: {"type": "string", "description": "Full Google resource path 'accounts/X/locations/Y'. Get it from profiles_placements."},
+        language_code: {"type": "string", "description": "BCP 47 code for the verification process (default en)"},
+        address: {"type": "object", "additionalProperties": true, "description": "Google PostalAddress, e.g. { regionCode, postalCode, locality, addressLines: [...] }. Required for service-area businesses, which have no storefront address (422 'Service business context is required' without it)"},
+      },
+      required: ["profile_id", "location_id"],
+    },
+  },
+  {
+    name: "google_business_verification_request",
+    description: "Start a verification of a Google Business Profile location with one of the methods google_business_verification_options offered. For SMS, PHONE_CALL, EMAIL and ADDRESS Google SENDS A PIN to the merchant (a text, a call, an email or a postcard) — confirm with the user first; AUTO verifies without one. Returns { verification: { name, method, state (PENDING|COMPLETED|FAILED), createTime } }. Keep verification.name: google_business_verification_complete needs it to submit the PIN. A method listed in the options can still be refused, in which case Google's message comes back as 422.",
+    annotations: {
+      title: "Request Google Business Verification",
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: true,
+      idempotentHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a google_business profile"},
+        location_id: {"type": "string", "description": "Full Google resource path 'accounts/X/locations/Y'. Get it from profiles_placements."},
+        method: {"type": "string", "description": "Verification method, one of the offered options", "enum": ["SMS", "PHONE_CALL", "EMAIL", "ADDRESS", "AUTO"]},
+        language_code: {"type": "string", "description": "BCP 47 code (default en)"},
+        phone_number: {"type": "string", "description": "For SMS and PHONE_CALL: must be a phoneNumber from the options"},
+        email_address: {"type": "string", "description": "For EMAIL: must match the offered domain; the user part can differ when isUserNameEditable is true"},
+        mailer_contact: {"type": "string", "description": "For ADDRESS: contact name the postcard is addressed to"},
+        address: {"type": "object", "additionalProperties": true, "description": "Google PostalAddress, e.g. { regionCode, postalCode, locality, addressLines: [...] }. Required for service-area businesses, which have no storefront address (422 'Service business context is required' without it)"},
+      },
+      required: ["profile_id", "location_id", "method"],
+    },
+  },
+  {
+    name: "google_business_verification_complete",
+    description: "Submit the PIN the merchant received to complete a pending Google Business Profile verification. Returns { verification: { name, method, state, createTime } } with state COMPLETED on success. A name belonging to a different location returns 400; a wrong or expired PIN returns 422 with Google's message.",
+    annotations: {
+      title: "Complete Google Business Verification",
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: true,
+      idempotentHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a google_business profile"},
+        location_id: {"type": "string", "description": "Full Google resource path 'accounts/X/locations/Y'. Get it from profiles_placements."},
+        name: {"type": "string", "description": "verification.name from google_business_verification_request or google_business_verifications_list, e.g. 'locations/558899/verifications/5T1772634408795'"},
+        pin: {"type": "string", "description": "The PIN the merchant received"},
+      },
+      required: ["profile_id", "location_id", "name", "pin"],
+    },
+  },
+  {
+    name: "google_business_verifications_list",
+    description: "List the verifications of a Google Business Profile location, past and pending. Returns { verifications: [{ name, method, state (PENDING|COMPLETED|FAILED), createTime }], nextPageToken? }. A location with no verifications returns {}.",
+    annotations: {
+      title: "List Google Business Verifications",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a google_business profile"},
+        location_id: {"type": "string", "description": "Full Google resource path 'accounts/X/locations/Y'. Get it from profiles_placements."},
+        page_size: {"type": "number", "description": "1-100 (default 100)"},
+        page_token: {"type": "string", "description": "From the previous response"},
+      },
+      required: ["profile_id", "location_id"],
+    },
+  },
+  {
+    name: "google_business_verification_state",
+    description: "Whether a Google Business Profile location is verified and in good standing. Returns { hasVoiceOfMerchant, hasBusinessAuthority, … }. hasVoiceOfMerchant: true means the location is verified. Otherwise one of verify, waitForVoiceOfMerchant, resolveOwnershipConflict or complyWithGuidelines says what is still needed.",
+    annotations: {
+      title: "Get Google Business Verification State",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a google_business profile"},
+        location_id: {"type": "string", "description": "Full Google resource path 'accounts/X/locations/Y'. Get it from profiles_placements."},
+      },
+      required: ["profile_id", "location_id"],
+    },
+  },
+  {
     name: "pinterest_board_create",
     description: "Create a board on a connected Pinterest account. Boards are the profile's placements: the new board appears in profiles_placements right away, and the returned id is the board_id post_publish takes under platforms.pinterest. Returns the placement { id, name, avatar_url, metadata }. Board names must be unique on the account (a duplicate returns 422).",
     annotations: {
@@ -2809,6 +3112,27 @@ export const TOOL_DEFINITIONS = [
         board_id: { type: "string", description: "Placement ID of the board, from profiles_placements" },
       },
       required: ["profile_id", "board_id"],
+    },
+  },
+  {
+    name: "youtube_audience_demographics",
+    description: "Who watches a YouTube channel, by age, gender or country, over a date range. Returns { from, to, metric, data: [{ <breakdown key(s)>, value }], cached }. metric says what value is: viewer_percentage for age, gender and 'age,gender' (share of signed-in viewers, 0 to 100, adding up to about 100), views for country. age is age13-17 … age65-; gender female / male / genderUserSpecified; country an ISO 3166-1 alpha-2 code. YouTube data lags two to three days; small channels can get no rows. A profile connected before Postproxy asked for the YouTube Analytics permission answers 403 until it is connected again. Read live from the platform on each request (not stored); a repeat within 5 seconds returns the previous answer with cached: true.",
+    annotations: {
+      title: "YouTube Audience Demographics",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile_id: {"type": "string", "description": "Profile hashid of a youtube profile"},
+        breakdown: {"type": "string", "description": "age, gender, country, or 'age,gender' for every age and gender pair", "enum": ["age", "gender", "country", "age,gender"]},
+        from: {"type": "string", "description": "First day, YYYY-MM-DD. Defaults to 89 days before to"},
+        to: {"type": "string", "description": "Last day, YYYY-MM-DD. Defaults to yesterday. The range can cover up to 366 days"},
+      },
+      required: ["profile_id", "breakdown"],
     },
   },
   {
@@ -3678,7 +4002,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
   const server = new Server(
     {
       name: "postproxy-mcp",
-      version: "1.21.3",
+      version: "1.22.0",
     },
     {
       capabilities: {
@@ -3886,6 +4210,36 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
           return await handleGoogleBusinessMediaDelete(client, args as any);
         case "google_business_search_keywords":
           return await handleGoogleBusinessSearchKeywords(client, args as any);
+        case "instagram_tagged_media_list":
+          return await handleInstagramTaggedMediaList(client, args as any);
+        case "instagram_audience_demographics":
+          return await handleInstagramAudienceDemographics(client, args as any);
+        case "instagram_online_followers":
+          return await handleInstagramOnlineFollowers(client, args as any);
+        case "instagram_account_insights":
+          return await handleInstagramAccountInsights(client, args as any);
+        case "facebook_tagged_posts_list":
+          return await handleFacebookTaggedPostsList(client, args as any);
+        case "facebook_audience_demographics":
+          return await handleFacebookAudienceDemographics(client, args as any);
+        case "tiktok_audience_demographics":
+          return await handleTiktokAudienceDemographics(client, args as any);
+        case "tiktok_online_followers":
+          return await handleTiktokOnlineFollowers(client, args as any);
+        case "linkedin_audience_demographics":
+          return await handleLinkedinAudienceDemographics(client, args as any);
+        case "youtube_audience_demographics":
+          return await handleYouTubeAudienceDemographics(client, args as any);
+        case "google_business_verification_options":
+          return await handleGoogleBusinessVerificationOptions(client, args as any);
+        case "google_business_verification_request":
+          return await handleGoogleBusinessVerificationRequest(client, args as any);
+        case "google_business_verification_complete":
+          return await handleGoogleBusinessVerificationComplete(client, args as any);
+        case "google_business_verifications_list":
+          return await handleGoogleBusinessVerificationsList(client, args as any);
+        case "google_business_verification_state":
+          return await handleGoogleBusinessVerificationState(client, args as any);
         case "whatsapp_templates_list":
           return await handleWhatsappTemplatesList(client, args as any);
         case "whatsapp_template_get":
@@ -3960,6 +4314,11 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
           return await handleWhatsappDatasetCreate(client, args as any);
         case "whatsapp_conversion_event_send":
           return await handleWhatsappConversionEventSend(client, args as any);
+        case "ads_account_activity":
+        case "ads_account_advertisable_applications":
+        case "ads_account_assign_to_group":
+        case "ads_alerts":
+        case "ads_ad_import":
         case "ads_account_get":
         case "ads_account_health":
         case "ads_account_identities":

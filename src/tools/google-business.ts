@@ -433,3 +433,52 @@ export async function handleGoogleBusinessSearchKeywords(
     })
   );
 }
+
+// === VERIFICATION ===
+// Google picks the methods per location: fetch the options first, request one
+// of them, then submit the PIN with the verification name the request returned.
+
+type VerificationArgs = { profile_id: string; location_id: string; [key: string]: unknown };
+
+function verificationTool(tool: string, method: "GET" | "POST", action: string, required: string[] = []) {
+  return async (client: PostProxyClient, args: VerificationArgs) => {
+    logToolCall(tool, args);
+    requireArgs(args, ["profile_id", "location_id", ...required]);
+    requireApiKey();
+
+    const { profile_id, ...rest } = args;
+    return run(tool, () =>
+      method === "GET"
+        ? client.profileNetworkGet(profile_id, "google_business", action, rest)
+        : client.profileNetworkWrite(profile_id, method, "google_business", action, rest)
+    );
+  };
+}
+
+export const handleGoogleBusinessVerificationOptions = verificationTool(
+  "google_business_verification_options",
+  "POST",
+  "fetch_verification_options"
+);
+export const handleGoogleBusinessVerificationRequest = verificationTool(
+  "google_business_verification_request",
+  "POST",
+  "request_verification",
+  ["method"]
+);
+export const handleGoogleBusinessVerificationComplete = verificationTool(
+  "google_business_verification_complete",
+  "POST",
+  "complete_verification",
+  ["name", "pin"]
+);
+export const handleGoogleBusinessVerificationsList = verificationTool(
+  "google_business_verifications_list",
+  "GET",
+  "verifications"
+);
+export const handleGoogleBusinessVerificationState = verificationTool(
+  "google_business_verification_state",
+  "GET",
+  "verification_state"
+);

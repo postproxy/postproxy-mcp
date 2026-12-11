@@ -8,6 +8,7 @@ import type { PostProxyClient } from "../api/client.js";
 import { getApiKey } from "../auth/credentials.js";
 import { createError, ErrorCodes } from "../utils/errors.js";
 import { logError, logToolCall } from "../utils/logger.js";
+import { profileNetworkTool } from "./profile-network.js";
 
 const PRIVACY_VALUES = ["public", "unlisted", "private"];
 
@@ -97,3 +98,11 @@ export async function handleYouTubePlaylistDelete(
     client.deleteYouTubePlaylist(args.profile_id, args.playlist_id)
   );
 }
+
+// Read live from YouTube Analytics on each request.
+export const handleYouTubeAudienceDemographics = profileNetworkTool(
+  "youtube_audience_demographics",
+  "youtube",
+  "audience_demographics",
+  { required: ["breakdown"] }
+);
