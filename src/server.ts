@@ -328,7 +328,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "post_publish",
-    description: "Publish a post to specified social media profiles. Supports text content, media attachments, scheduling, drafts, threads (X and Threads only), and platform-specific customization via the 'platforms' parameter.",
+    description: "Publish a post to specified social media profiles. Supports text content, media attachments, scheduling, drafts, threads (X and Threads only), and platform-specific customization via the 'platforms' parameter. YouTube: YouTube's rules require the user to approve each upload, so a post that targets a YouTube profile is always saved as a draft on every network it targets. schedule, queue_id and queue_priority are dropped (listed in ignored_parameters), and the response has an approval_url: give the user that link and ask them to review the post and click Publish. To publish or schedule on other networks without waiting, send YouTube as a separate post.",
     annotations: {
       title: "Publish Post",
       readOnlyHint: false,
@@ -367,7 +367,7 @@ export const TOOL_DEFINITIONS = [
         },
         draft: {
           type: "boolean",
-          description: "If true, creates a draft post that won't publish automatically",
+          description: "If true, creates a draft post that won't publish automatically. Always true when a YouTube profile is targeted.",
         },
         platforms: {
           type: "object",
@@ -380,7 +380,7 @@ export const TOOL_DEFINITIONS = [
             },
             youtube: {
               type: "object",
-              description: "YouTube: title (string), privacy_status (public|unlisted|private), cover_url (custom thumbnail — URL or local file path; local paths are uploaded as cover_file), made_for_kids (bool), tags (array of strings), category_id (string, defaults to '22' People & Blogs), contains_synthetic_media (bool, disclose AI-generated content), playlist_id (string, add the video to this channel playlist — from youtube_playlists_list or youtube_playlist_create; checked before upload, an unknown id fails the post), first_comment (string, max 10,000 chars — posted once YouTube finishes processing the video; not posted when the video has comments turned off, e.g. made_for_kids), notify_subscribers (bool, default true — false uploads without notifying the channel's subscribers; set at upload time only)",
+              description: "YouTube: title (string), privacy_status (public|unlisted|private), cover_url (custom thumbnail — URL or local file path; local paths are uploaded as cover_file), made_for_kids (bool), tags (array of strings), category_id (string, defaults to '22' People & Blogs), contains_synthetic_media (bool, disclose AI-generated content), playlist_id (string, add the video to this channel playlist — from youtube_playlists_list or youtube_playlist_create; checked before upload, an unknown id fails the post), first_comment (string, max 10,000 chars — the user approves it together with the video; posted once YouTube finishes processing the video; not posted when the video has comments turned off, e.g. made_for_kids), notify_subscribers (bool, default true — false uploads without notifying the channel's subscribers; set at upload time only). Posts with YouTube are saved as drafts the user publishes from approval_url.",
               additionalProperties: true,
             },
             tiktok: {
@@ -486,7 +486,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "post_publish_draft",
-    description: "Publish a draft post. Only posts with draft status can be published using this endpoint",
+    description: "Publish a draft post. Only posts with draft status can be published using this endpoint. Not available for posts that target YouTube: the user must open the post in the Postproxy app and click Publish (the error contains the link).",
     annotations: {
       title: "Publish Draft",
       readOnlyHint: false,
@@ -507,7 +507,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "post_update",
-    description: "Update an existing post. Only drafts or scheduled posts (more than 5 min before publish) can be updated — except comment_dm: a published or imported post can be updated by sending only platforms.instagram.comment_dm and/or platforms.facebook.comment_dm (set to null to turn it off). Only send fields you want to change — omitted fields are left unchanged.",
+    description: "Update an existing post. Only drafts or scheduled posts (more than 5 min before publish) can be updated — except comment_dm: a published or imported post can be updated by sending only platforms.instagram.comment_dm and/or platforms.facebook.comment_dm (set to null to turn it off). Only send fields you want to change — omitted fields are left unchanged. A draft that targets YouTube stays a draft (draft: false, schedule and queue_id are dropped) and the response has the approval_url to give the user; a scheduled post that targets YouTube can only be changed in the Postproxy app.",
     annotations: {
       title: "Update Post",
       readOnlyHint: false,
@@ -1001,7 +1001,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "comments_create",
-    description: "Create a comment or reply on a published post. The comment is published to the platform asynchronously. Supported on Instagram, Facebook, Threads, YouTube, and LinkedIn. Facebook and Threads comments can carry one media attachment (media); send text, media or both.",
+    description: "Create a comment or reply on a published post. The comment is published to the platform asynchronously. Supported on Instagram, Facebook, Threads, and LinkedIn. Not available for YouTube: its comments can be read here, but must be written in YouTube or the Postproxy app. Facebook and Threads comments can carry one media attachment (media); send text, media or both.",
     annotations: {
       title: "Create Comment",
       readOnlyHint: false,
@@ -1040,7 +1040,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "comments_delete",
-    description: "Delete a comment from the platform asynchronously. Supported on Instagram, Facebook, YouTube, and LinkedIn. Not supported on Threads.",
+    description: "Delete a comment from the platform asynchronously. Supported on Instagram, Facebook, and LinkedIn. Not supported on Threads, and not available here for YouTube (use YouTube or the Postproxy app).",
     annotations: {
       title: "Delete Comment",
       readOnlyHint: false,
@@ -1069,7 +1069,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "comments_edit",
-    description: "Edit the text of a comment you published, asynchronously. Supported on Facebook and YouTube only. Returns { accepted: true }; the result arrives via comment.edited / comment.edit_failed webhooks.",
+    description: "Edit the text of a comment you published, asynchronously. Supported on Facebook only (edit YouTube comments in YouTube). Returns { accepted: true }; the result arrives via comment.edited / comment.edit_failed webhooks.",
     annotations: {
       title: "Edit Comment",
       readOnlyHint: false,
@@ -4002,7 +4002,7 @@ export async function createMCPServer(client: PostProxyClient): Promise<Server> 
   const server = new Server(
     {
       name: "postproxy-mcp",
-      version: "1.22.0",
+      version: "1.22.1",
     },
     {
       capabilities: {

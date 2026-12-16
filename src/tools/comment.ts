@@ -6,6 +6,21 @@
 import type { PostProxyClient } from "../api/client.js";
 import { createError, ErrorCodes } from "../utils/errors.js";
 import { logError } from "../utils/logger.js";
+import { commentRefusal, targetsYouTube } from "../utils/youtube-policy.js";
+
+/** Agents may read YouTube comments but not write them. */
+async function refuseYouTubeComment(
+  client: PostProxyClient,
+  args: { post_id: string; profile_id: string }
+): Promise<void> {
+  let isYouTube: boolean;
+  try {
+    isYouTube = await targetsYouTube([args.profile_id], async (id) => (await client.getProfile(id)).platform);
+  } catch (error) {
+    throw createError(ErrorCodes.API_ERROR, `Failed to look up profile: ${(error as Error).message}`);
+  }
+  if (isYouTube) throw createError(ErrorCodes.VALIDATION_ERROR, commentRefusal(args.post_id));
+}
 
 export async function handleCommentsList(
   client: PostProxyClient,
@@ -117,6 +132,8 @@ export async function handleCommentsCreate(
     throw createError(ErrorCodes.VALIDATION_ERROR, "Comments support one attachment");
   }
 
+  await refuseYouTubeComment(client, args);
+
   try {
     const response = await client.createComment(args.post_id, args.profile_id, {
       ...(args.text ? { text: args.text } : {}),
@@ -158,6 +175,8 @@ export async function handleCommentsDelete(
   if (!args.profile_id) {
     throw createError(ErrorCodes.VALIDATION_ERROR, "profile_id is required");
   }
+
+  await refuseYouTubeComment(client, args);
 
   try {
     const response = await client.deleteComment(
@@ -372,6 +391,8 @@ export async function handleCommentsEdit(
   if (!args.body || !args.body.trim()) {
     throw createError(ErrorCodes.VALIDATION_ERROR, "body is required");
   }
+
+  await refuseYouTubeComment(client, args);
 
   try {
     const response = await client.editComment(

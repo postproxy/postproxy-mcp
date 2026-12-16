@@ -8,6 +8,24 @@ import { PostPublishSchema } from "../utils/validation.js";
 import { generateIdempotencyKey } from "../utils/idempotency.js";
 import { createError, ErrorCodes } from "../utils/errors.js";
 import { logError } from "../utils/logger.js";
+import {
+  applyYouTubeDraftPolicy,
+  approvalFields,
+  notADraftWarning,
+  postTargetsYouTube,
+  publishRefusal,
+  targetsYouTube,
+  updateRefusal,
+  youTubeUpdateMode,
+} from "../utils/youtube-policy.js";
+
+async function checkTargetsYouTube(client: PostProxyClient, profiles: string[]): Promise<boolean> {
+  try {
+    return await targetsYouTube(profiles, async (id) => (await client.getProfile(id)).platform);
+  } catch (error) {
+    throw createError(ErrorCodes.API_ERROR, `Failed to look up profiles: ${(error as Error).message}`);
+  }
+}
 
 export async function handlePostPublish(
   client: PostProxyClient,
@@ -32,6 +50,11 @@ export async function handlePostPublish(
     throw createError(ErrorCodes.VALIDATION_ERROR, `Invalid input: ${error.message}`);
   }
 
+  // YouTube posts are only ever saved as drafts; the user publishes them in the app
+  const isYouTube = await checkTargetsYouTube(client, args.profiles);
+  let ignored: string[] = [];
+  if (isYouTube) ({ args, ignored } = applyYouTubeDraftPolicy(args));
+
   // Stories may omit content (validated above)
   const content = args.content ?? "";
 
@@ -51,6 +74,7 @@ export async function handlePostPublish(
                 draft: args.draft || false,
                 platforms: args.platforms || {},
                 thread: args.thread || [],
+                ...(isYouTube ? { requires_user_approval: true, ignored_parameters: ignored } : {}),
               },
             },
             null,
@@ -111,7 +135,10 @@ export async function handlePostPublish(
     };
 
     // Always include warning field if draft was ignored
-    if (draftIgnored) {
+    if (isYouTube) {
+      if (draftIgnored) responseData.warning = notADraftWarning(response.id);
+      else Object.assign(responseData, approvalFields(response.id, ignored));
+    } else if (draftIgnored) {
       responseData.warning = "Warning: Draft was requested but API returned draft: false. The post may have been processed immediately. This can happen if the API does not support drafts with media or other parameters.";
     }
 
@@ -264,6 +291,10 @@ export async function handlePostPublishDraft(
       );
     }
 
+    if (postTargetsYouTube(postDetails)) {
+      throw createError(ErrorCodes.VALIDATION_ERROR, publishRefusal(args.post_id));
+    }
+
     // Publish the draft post
     const publishedPost = await client.publishPost(args.post_id);
 
@@ -321,6 +352,17 @@ export async function handlePostUpdate(
   }
 
   try {
+    const existing = await client.getPost(args.post_id);
+    const isYouTube = args.profiles
+      ? await checkTargetsYouTube(client, args.profiles)
+      : postTargetsYouTube(existing);
+    const mode = isYouTube ? youTubeUpdateMode(existing) : undefined;
+    let ignored: string[] = [];
+    if (mode === "refuse") {
+      throw createError(ErrorCodes.VALIDATION_ERROR, updateRefusal(args.post_id));
+    }
+    if (mode === "draft") ({ args, ignored } = applyYouTubeDraftPolicy(args));
+
     const response = await client.updatePost(args.post_id, {
       content: args.content,
       profiles: args.profiles,
@@ -345,6 +387,11 @@ export async function handlePostUpdate(
               scheduled_at: response.scheduled_at,
               created_at: response.created_at,
               message: "Post updated successfully",
+              ...(mode !== "draft"
+                ? {}
+                : response.draft
+                  ? approvalFields(args.post_id, ignored)
+                  : { warning: notADraftWarning(args.post_id) }),
             },
             null,
             2

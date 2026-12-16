@@ -266,6 +266,20 @@ For non-placement networks (e.g. Bluesky), omit `placement_id`:
 
 Publish a post to specified social media profiles.
 
+**YouTube posts need the user's approval.** YouTube's rules require the user to approve each upload, so a post that targets a YouTube profile is always saved as a draft, on every network it targets. `schedule`, `queue_id` and `queue_priority` are dropped. The user opens `approval_url`, reviews the post (including any `first_comment`) and clicks **Publish**. To publish or schedule on other networks without waiting, send YouTube as a separate post.
+
+```json
+{
+  "post_id": "abc123",
+  "status": "pending",
+  "draft": true,
+  "requires_user_approval": true,
+  "approval_url": "https://app.postproxy.dev/posts/abc123",
+  "ignored_parameters": ["schedule"],
+  "message": "Saved as a draft, not published. ..."
+}
+```
+
 **Parameters**:
 - `content` (string, required): Post content text
 - `profiles` (string[], required): Array of profile IDs (hashids) or platform names (e.g., `"linkedin"`, `"instagram"`, `"twitter"`). When using platform names, posts to the first connected profile for that platform.
@@ -273,7 +287,7 @@ Publish a post to specified social media profiles.
 - `media` (string[], optional): Array of media URLs or local file paths
 - `idempotency_key` (string, optional): Idempotency key for deduplication
 - `require_confirmation` (boolean, optional): If true, return summary without publishing
-- `draft` (boolean, optional): If true, creates a draft post that won't publish automatically
+- `draft` (boolean, optional): If true, creates a draft post that won't publish automatically. Always true when a YouTube profile is targeted.
 - `queue_id` (string, optional): Queue ID to add the post to. The queue will automatically assign a timeslot. Do not use together with `schedule`.
 - `queue_priority` (string, optional): Priority when adding to a queue: `high`, `medium` (default), or `low`
 - `thread` (array, optional): Thread child posts, X/Twitter and Threads only. Each item is `{ body, media? }`; the parent is published first, then each child as a reply in order.
@@ -317,6 +331,8 @@ Update an existing post. Only drafts and scheduled posts (more than 5 minutes be
 **Parameters**:
 - `post_id` (string, required): Post ID to update
 - `content`, `profiles`, `schedule`, `draft`, `media`, `platforms`, `thread`, `queue_id`, `queue_priority` (optional): Same as in `post_publish`. Send only the fields to change; omitted fields are left as they are.
+
+A draft that targets YouTube stays a draft, and the response includes `approval_url`. A scheduled post that targets YouTube can only be changed in the Postproxy app.
 
 #### `upload_create`
 
@@ -371,7 +387,7 @@ Get status of a published post by job ID.
 
 #### `post_publish_draft`
 
-Publish a draft post. Only posts with `draft: true` status can be published using this endpoint.
+Publish a draft post. Only posts with `draft: true` status can be published using this endpoint. Posts that target YouTube are refused: the user has to publish them from the Postproxy app.
 
 **Parameters**:
 - `post_id` (string, required): Post ID of the draft post to publish
@@ -640,7 +656,7 @@ Get a single comment with its replies.
 
 #### `comments_create`
 
-Create a comment or reply on a published post. The comment is published to the platform asynchronously.
+Create a comment or reply on a published post. The comment is published to the platform asynchronously. Not available for YouTube, whose comments are read-only through this server.
 
 **Parameters**:
 - `post_id` (string, required): Post ID
@@ -663,7 +679,7 @@ The comment is created with `status: "pending"`. Once published to the platform,
 
 #### `comments_delete`
 
-Delete a comment from the platform asynchronously. Supported on Instagram, Facebook, YouTube, and LinkedIn. Not supported on Threads.
+Delete a comment from the platform asynchronously. Supported on Instagram, Facebook, and LinkedIn. Not supported on Threads, and not available for YouTube through this server.
 
 **Parameters**:
 - `post_id` (string, required): Post ID
@@ -672,7 +688,7 @@ Delete a comment from the platform asynchronously. Supported on Instagram, Faceb
 
 #### `comments_edit`
 
-Edit the text of a comment you published, asynchronously. Supported on Facebook and YouTube only. Returns `{ accepted: true }`; the outcome arrives via `comment.edited` / `comment.edit_failed` webhooks.
+Edit the text of a comment you published, asynchronously. Supported on Facebook only. Returns `{ accepted: true }`; the outcome arrives via `comment.edited` / `comment.edit_failed` webhooks.
 
 **Parameters**:
 - `post_id` (string, required): Post ID
@@ -721,10 +737,12 @@ Remove a like from a comment. Currently only supported on Facebook.
 | Action | Instagram | Facebook | Threads | YouTube | LinkedIn |
 |--------|-----------|----------|---------|---------|----------|
 | List | Yes | Yes | Yes | Yes | Yes |
-| Reply | Yes | Yes | Yes | Yes | Yes |
-| Delete | Yes | Yes | No | Yes | Yes |
+| Reply | Yes | Yes | Yes | No* | Yes |
+| Delete | Yes | Yes | No | No* | Yes |
 | Hide/Unhide | Yes | Yes | Yes | No | No |
 | Like/Unlike | No | Yes | No | No | No |
+
+\* YouTube comments can be read here, but must be written, edited or deleted in YouTube or the Postproxy app.
 
 ### Direct Messages
 
@@ -1442,6 +1460,8 @@ Or with explicit parameters:
 
 #### YouTube Examples
 
+These create drafts. The user publishes them from the returned `approval_url`.
+
 **YouTube Video with Title and Privacy:**
 ```
 Upload this video to YouTube with title "My Tutorial" and make it public
@@ -1661,7 +1681,7 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 }
 ```
 
-**Video Across Platforms with Specific Parameters:**
+**Video Across Platforms with Specific Parameters** (includes YouTube, so the whole post is a draft until the user publishes it):
 ```json
 {
   "content": "Product launch video",
@@ -1707,7 +1727,7 @@ Use `profiles_placements` against your Telegram profile to list channel `chat_id
 - `privacy_status`: "public" | "unlisted" | "private"
 - `cover_url`: String - custom thumbnail URL
 - `playlist_id`: String - add the video to this playlist (from `youtube_playlists_list`)
-- `first_comment`: String - comment posted once YouTube finishes processing the video (max 10,000 chars)
+- `first_comment`: String - comment posted once YouTube finishes processing the video (max 10,000 chars). The user approves it together with the video
 - `notify_subscribers`: Boolean - `false` uploads without notifying the channel's subscribers (default `true`)
 
 **TikTok:**

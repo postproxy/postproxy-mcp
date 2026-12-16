@@ -47,7 +47,7 @@ import { createError, ErrorCodes, formatError, type ErrorCode } from "../utils/e
 import { log, logError } from "../utils/logger.js";
 import { isFilePath } from "../utils/validation.js";
 
-const PACKAGE_VERSION = "1.22.0";
+const PACKAGE_VERSION = "1.22.1";
 const USER_AGENT = `postproxy-mcp/${PACKAGE_VERSION} (node ${process.version}; ${process.platform})`;
 
 export class PostProxyClient {
@@ -508,6 +508,13 @@ export class PostProxyClient {
       : "/profiles";
     const response = await this.request<any>("GET", path);
     return this.extractArray<Profile>(response);
+  }
+
+  /**
+   * Get a single profile by ID
+   */
+  async getProfile(profileId: string): Promise<Profile> {
+    return this.request<Profile>("GET", `/profiles/${encodeURIComponent(profileId)}`);
   }
 
   /**

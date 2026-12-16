@@ -11,8 +11,19 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { TOOL_DEFINITIONS } from "../src/server.js";
 import { hasStoryFormat, validateDmInteractive } from "../src/utils/validation.js";
 import { buildAdsRequest } from "../src/tools/ads-definitions.js";
+import {
+  applyYouTubeDraftPolicy,
+  approvalFields,
+  commentRefusal,
+  notADraftWarning,
+  postTargetsYouTube,
+  publishRefusal,
+  targetsYouTube,
+  updateRefusal,
+  youTubeUpdateMode,
+} from "../src/utils/youtube-policy.js";
 
-const PACKAGE_VERSION = "1.22.0";
+const PACKAGE_VERSION = "1.22.1";
 
 // The remote server never asks the user for credentials or one-time codes in
 // chat (OpenAI plugin review treats that as collecting access secrets). Those
@@ -207,6 +218,21 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     return allProfiles;
   }
 
+  /** Whether any profile (ID or network name) is a YouTube channel. Rejects if a lookup fails. */
+  private targetsYouTube(profiles: string[]): Promise<boolean> {
+    return targetsYouTube(
+      profiles,
+      async (id) => (await this.apiRequest<Profile>("GET", `/profiles/${encodeURIComponent(id)}`)).platform
+    );
+  }
+
+  /** Agents may read YouTube comments but not write them. */
+  private async refuseYouTubeComment(postId: string, profileId: string): Promise<void> {
+    if (await this.targetsYouTube([profileId])) {
+      throw new Error(commentRefusal(postId, this.env.POSTPROXY_APP_URL));
+    }
+  }
+
   private getMimeType(filename: string): string {
     const ext = filename.toLowerCase().split(".").pop();
     const mimeTypes: Record<string, string> = {
@@ -355,6 +381,13 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
   private async handlePostPublish(args: any): Promise<string> {
     this.getApiKey();
 
+    if (!args.profiles || args.profiles.length === 0) throw new Error("At least one profile is required");
+
+    // YouTube posts are only ever saved as drafts; the user publishes them in the app
+    const isYouTube = await this.targetsYouTube(args.profiles);
+    let ignored: string[] = [];
+    if (isYouTube) ({ args, ignored } = applyYouTubeDraftPolicy(args));
+
     const content: string = args.content ?? "";
     const profileIds: string[] = args.profiles;
     const schedule: string | undefined = args.schedule;
@@ -370,7 +403,6 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     if (content.trim() === "" && !hasStoryFormat(platformParams)) {
       throw new Error("Content cannot be empty (only Story posts may omit content)");
     }
-    if (!profileIds || profileIds.length === 0) throw new Error("At least one profile is required");
 
     if (requireConfirmation) {
       return JSON.stringify(
@@ -383,6 +415,7 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
             draft: draft || false,
             platforms: platformParams || {},
             thread: threadChildren || [],
+            ...(isYouTube ? { requires_user_approval: true, ignored_parameters: ignored } : {}),
           },
         },
         null,
@@ -424,7 +457,10 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
       created_at: response.created_at,
     };
 
-    if (draftIgnored) {
+    if (isYouTube) {
+      if (draftIgnored) responseData.warning = notADraftWarning(response.id, this.env.POSTPROXY_APP_URL);
+      else Object.assign(responseData, approvalFields(response.id, ignored, this.env.POSTPROXY_APP_URL));
+    } else if (draftIgnored) {
       responseData.warning =
         "Warning: Draft was requested but API returned draft: false. The post may have been processed immediately.";
     }
@@ -477,6 +513,10 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
       throw new Error(`Post ${post_id} is not a draft and cannot be published using this endpoint`);
     }
 
+    if (postTargetsYouTube(postDetails)) {
+      throw new Error(publishRefusal(post_id, this.env.POSTPROXY_APP_URL));
+    }
+
     const publishedPost = await this.apiRequest<Post>("POST", `/posts/${post_id}/publish`);
     return JSON.stringify(
       {
@@ -496,6 +536,15 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     this.getApiKey();
     const { post_id } = args;
     if (!post_id) throw new Error("post_id is required");
+
+    const existing = await this.apiRequest<Post>("GET", `/posts/${post_id}`);
+    const isYouTube = args.profiles
+      ? await this.targetsYouTube(args.profiles)
+      : postTargetsYouTube(existing);
+    const mode = isYouTube ? youTubeUpdateMode(existing) : undefined;
+    let ignored: string[] = [];
+    if (mode === "refuse") throw new Error(updateRefusal(post_id, this.env.POSTPROXY_APP_URL));
+    if (mode === "draft") ({ args, ignored } = applyYouTubeDraftPolicy(args));
 
     const apiPayload: any = {};
     const postObj: any = {};
@@ -525,6 +574,11 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
         scheduled_at: response.scheduled_at,
         created_at: response.created_at,
         message: "Post updated successfully",
+        ...(mode !== "draft"
+          ? {}
+          : response.draft
+            ? approvalFields(post_id, ignored, this.env.POSTPROXY_APP_URL)
+            : { warning: notADraftWarning(post_id, this.env.POSTPROXY_APP_URL) }),
       },
       null,
       2
@@ -765,6 +819,8 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     if (!text && media.length === 0) throw new Error("text or media is required");
     if (media.length > 1) throw new Error("Comments support one attachment");
 
+    await this.refuseYouTubeComment(post_id, profile_id);
+
     const body: any = {};
     if (text) body.text = text;
     if (parent_id) body.parent_id = parent_id;
@@ -785,6 +841,8 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     if (!comment_id) throw new Error("comment_id is required");
     if (!profile_id) throw new Error("profile_id is required");
 
+    await this.refuseYouTubeComment(post_id, profile_id);
+
     const response = await this.apiRequest<any>(
       "DELETE",
       `/posts/${post_id}/comments/${comment_id}?profile_id=${profile_id}`
@@ -799,6 +857,8 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     if (!comment_id) throw new Error("comment_id is required");
     if (!profile_id) throw new Error("profile_id is required");
     if (!body || !String(body).trim()) throw new Error("body is required");
+
+    await this.refuseYouTubeComment(post_id, profile_id);
 
     const response = await this.apiRequest<any>(
       "PATCH",
