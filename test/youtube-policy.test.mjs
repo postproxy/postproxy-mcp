@@ -142,10 +142,10 @@ for (const [runtime, call] of Object.entries(runtimes)) {
     assert.deepEqual(writes(), []);
   });
 
-  test(`${runtime}: post_publish_draft refuses YouTube`, async () => {
+  test(`${runtime}: post_publish_draft publishes an approved YouTube draft`, async () => {
     const { error } = await call('post_publish_draft', { post_id: 'p1' });
-    assert.match(error, LINK);
-    assert.deepEqual(writes(), []);
+    assert.equal(error, undefined);
+    assert.deepEqual(writes().map((w) => w.path), ['/posts/p1/publish']);
   });
 
   test(`${runtime}: post_update can't release a YouTube draft`, async () => {

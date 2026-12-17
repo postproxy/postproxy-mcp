@@ -13,7 +13,6 @@ import {
   approvalFields,
   notADraftWarning,
   postTargetsYouTube,
-  publishRefusal,
   targetsYouTube,
   updateRefusal,
   youTubeUpdateMode,
@@ -289,10 +288,6 @@ export async function handlePostPublishDraft(
         ErrorCodes.VALIDATION_ERROR,
         `Post ${args.post_id} is not a draft and cannot be published using this endpoint`
       );
-    }
-
-    if (postTargetsYouTube(postDetails)) {
-      throw createError(ErrorCodes.VALIDATION_ERROR, publishRefusal(args.post_id));
     }
 
     // Publish the draft post

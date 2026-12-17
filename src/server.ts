@@ -328,7 +328,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "post_publish",
-    description: "Publish a post to specified social media profiles. Supports text content, media attachments, scheduling, drafts, threads (X and Threads only), and platform-specific customization via the 'platforms' parameter. YouTube: YouTube's rules require the user to approve each upload, so a post that targets a YouTube profile is always saved as a draft on every network it targets. schedule, queue_id and queue_priority are dropped (listed in ignored_parameters), and the response has an approval_url: give the user that link and ask them to review the post and click Publish. To publish or schedule on other networks without waiting, send YouTube as a separate post.",
+    description: "Publish a post to specified social media profiles. Supports text content, media attachments, scheduling, drafts, threads (X and Threads only), and platform-specific customization via the 'platforms' parameter. YouTube: YouTube's rules require the user to approve each upload, so a post that targets a YouTube profile is always saved as a draft on every network it targets. schedule, queue_id and queue_priority are dropped (listed in ignored_parameters), and the response has an approval_url: give the user that link and ask them to review the post and click Publish, or to approve it so you can call post_publish_draft. Never publish it without that approval. To publish or schedule on other networks without waiting, send YouTube as a separate post.",
     annotations: {
       title: "Publish Post",
       readOnlyHint: false,
@@ -486,7 +486,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "post_publish_draft",
-    description: "Publish a draft post. Only posts with draft status can be published using this endpoint. Not available for posts that target YouTube: the user must open the post in the Postproxy app and click Publish (the error contains the link).",
+    description: "Publish a draft post. Only posts with draft status can be published using this endpoint. For a post that targets YouTube, call this only after the user has reviewed that post and explicitly approved publishing it: YouTube's rules require the user's approval for each upload.",
     annotations: {
       title: "Publish Draft",
       readOnlyHint: false,

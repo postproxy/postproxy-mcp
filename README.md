@@ -266,7 +266,7 @@ For non-placement networks (e.g. Bluesky), omit `placement_id`:
 
 Publish a post to specified social media profiles.
 
-**YouTube posts need the user's approval.** YouTube's rules require the user to approve each upload, so a post that targets a YouTube profile is always saved as a draft, on every network it targets. `schedule`, `queue_id` and `queue_priority` are dropped. The user opens `approval_url`, reviews the post (including any `first_comment`) and clicks **Publish**. To publish or schedule on other networks without waiting, send YouTube as a separate post.
+**YouTube posts need the user's approval.** YouTube's rules require the user to approve each upload, so a post that targets a YouTube profile is always saved as a draft, on every network it targets. `schedule`, `queue_id` and `queue_priority` are dropped. The user opens `approval_url`, reviews the post (including any `first_comment`) and clicks **Publish**, or approves it and has the agent call `post_publish_draft`. To publish or schedule on other networks without waiting, send YouTube as a separate post.
 
 ```json
 {
@@ -387,7 +387,7 @@ Get status of a published post by job ID.
 
 #### `post_publish_draft`
 
-Publish a draft post. Only posts with `draft: true` status can be published using this endpoint. Posts that target YouTube are refused: the user has to publish them from the Postproxy app.
+Publish a draft post. Only posts with `draft: true` status can be published using this endpoint. Publish a post that targets YouTube only after the user has reviewed it and explicitly approved it: YouTube's rules require the user's approval for each upload.
 
 **Parameters**:
 - `post_id` (string, required): Post ID of the draft post to publish
@@ -1460,7 +1460,7 @@ Or with explicit parameters:
 
 #### YouTube Examples
 
-These create drafts. The user publishes them from the returned `approval_url`.
+These create drafts. The user publishes them from the returned `approval_url`, or approves them and has the agent call `post_publish_draft`.
 
 **YouTube Video with Title and Privacy:**
 ```

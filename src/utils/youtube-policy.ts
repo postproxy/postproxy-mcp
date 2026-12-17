@@ -3,8 +3,10 @@
  * (so: no Node imports here).
  *
  * YouTube's developer policies require the user to approve every upload and
- * comment. An agent may therefore only prepare a YouTube post: it is saved as a
- * draft, and the user publishes it from the Postproxy app.
+ * comment. A YouTube post is therefore always saved as a draft first. The user
+ * publishes it in the Postproxy app, or approves it and has the agent call
+ * post_publish_draft. The server can't verify that approval: the tool
+ * descriptions and the draft message tell the agent to get it.
  */
 
 export const DEFAULT_APP_URL = "https://app.postproxy.dev";
@@ -102,7 +104,8 @@ export function approvalFields(postId: string, ignored: string[], appUrl?: strin
     ...(ignored.length > 0 ? { ignored_parameters: ignored } : {}),
     message:
       "Saved as a draft, not published. YouTube's rules require you to approve each upload yourself. " +
-      `Once the media has finished processing, open ${url}, review the post and click Publish.`,
+      `Once the media has finished processing, open ${url}, review the post and click Publish. ` +
+      "Only if the user explicitly approves this post may you publish it with post_publish_draft instead.",
   };
 }
 
@@ -110,13 +113,6 @@ export function notADraftWarning(postId: string, appUrl?: string): string {
   return (
     "Warning: this post targets YouTube and was requested as a draft, but the API returned draft: false. " +
     `It may already be published or scheduled. Check it at ${approvalUrl(postId, appUrl)}.`
-  );
-}
-
-export function publishRefusal(postId: string, appUrl?: string): string {
-  return (
-    "YouTube's rules require the user to approve each upload, so this post can't be published from here. " +
-    `Ask the user to open ${approvalUrl(postId, appUrl)}, review the post and click Publish.`
   );
 }
 

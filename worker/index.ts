@@ -17,7 +17,6 @@ import {
   commentRefusal,
   notADraftWarning,
   postTargetsYouTube,
-  publishRefusal,
   targetsYouTube,
   updateRefusal,
   youTubeUpdateMode,
@@ -511,10 +510,6 @@ export default class PostProxyMCP extends WorkerEntrypoint<Env> {
     const postDetails = await this.apiRequest<Post>("GET", `/posts/${post_id}`);
     if (!postDetails.draft && postDetails.status !== "draft") {
       throw new Error(`Post ${post_id} is not a draft and cannot be published using this endpoint`);
-    }
-
-    if (postTargetsYouTube(postDetails)) {
-      throw new Error(publishRefusal(post_id, this.env.POSTPROXY_APP_URL));
     }
 
     const publishedPost = await this.apiRequest<Post>("POST", `/posts/${post_id}/publish`);
