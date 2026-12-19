@@ -855,7 +855,7 @@ const SPECS: AdsToolSpec[] = [
     method: "PATCH",
     path: "/:ad_id",
     description:
-      "Update an ad on the ad network. Meta: name, status, creative; budget, bid_amount, targeting and schedule are applied to the ad's ad set (an ad whose budget lives on its campaign answers 422 for budget: update the campaign). Google: status only. ChatGPT: name, status, creative (headline, body, link, media; goes back into review). X: nothing (501; pause the ad set or delete the ad). LinkedIn, Pinterest, TikTok: name and status; change budget, bid or targeting on the ad set or campaign instead. A field the network cannot change at this level answers 501. targeting replaces the whole targeting and must include locations. Budget, bid and status changes alter what the ad account spends. Returns the ad refetched from the network.",
+      "Update an ad on the ad network. Meta: name, status, creative; budget, bid_amount, targeting and schedule are applied to the ad's ad set (an ad whose budget lives on its campaign answers 422 for budget: update the campaign). Google: status and, on a responsive search ad, creative (headlines, descriptions, final_url, path1, path2). ChatGPT: name, status, creative (headline, body, link, media; goes back into review). X: nothing (501; pause the ad set or delete the ad). LinkedIn, Pinterest, TikTok: name and status; change budget, bid or targeting on the ad set or campaign instead. A field the network cannot change at this level answers 501. targeting replaces the whole targeting and must include locations. Budget, bid and status changes alter what the ad account spends. Returns the ad refetched from the network.",
     annotations: SPEND_IDEMPOTENT,
     properties: {
       ad_id: AD_HASHID,
@@ -866,7 +866,7 @@ const SPECS: AdsToolSpec[] = [
       targeting: TARGETING,
       schedule: SCHEDULE,
       creative: obj(
-        "ChatGPT: any of headline, body, link, media; the ad goes back into review. Meta, for ads created with ads_ad_create: any of headline, body, description, link, media (one image URL), thumbnail_url, carousel_cards, call_to_action { type, link } and, on an ad created with copy variants, headlines, bodies, descriptions. Fields left out keep their value. Meta creates a new creative and points the ad at it, so creative.id changes and the ad goes back into review. Not possible: a boosted post (501; edit the post), replacing a video (501), adding variants to an ad created without them (422)."
+        "Google responsive search ad: any of headlines (3 to 15, max 30 characters each), descriptions (2 to 4, max 90 characters each), final_url, path1, path2; a list that is sent replaces the whole list, so send the existing entries plus the new ones; the ad keeps its id and metrics and goes back into review. ChatGPT: any of headline, body, link, media; the ad goes back into review. Meta, for ads created with ads_ad_create: any of headline, body, description, link, media (one image URL), thumbnail_url, carousel_cards, call_to_action { type, link } and, on an ad created with copy variants, headlines, bodies, descriptions. Fields left out keep their value. Meta creates a new creative and points the ad at it, so creative.id changes and the ad goes back into review. Not possible: a boosted post (501; edit the post), replacing a video (501), adding variants to an ad created without them (422)."
       ),
     },
     required: ["ad_id"],
